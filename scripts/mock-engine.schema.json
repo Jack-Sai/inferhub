@@ -1,0 +1,44 @@
+[
+  {
+    "key": "--port",
+    "label": "监听端口",
+    "kind": "integer",
+    "default": 8080,
+    "group": "基础设置",
+    "description": "假引擎不会真的监听，仅用于验证端口占用检测",
+    "options": [],
+    "min": 1,
+    "max": 65535,
+    "step": 1,
+    "pathKind": null,
+    "source": "cli"
+  },
+  {
+    "key": "--ctx-size",
+    "label": "上下文长度",
+    "kind": "integer",
+    "default": 4096,
+    "group": "基础设置",
+    "description": "只影响启动日志里打印的数值",
+    "options": [],
+    "min": 512,
+    "max": 32768,
+    "step": 512,
+    "pathKind": null,
+    "source": "cli"
+  },
+  {
+    "key": "--model",
+    "label": "模型路径",
+    "kind": "string",
+    "default": "",
+    "group": "基础设置",
+    "description": "可留空。这里刻意用 string 而不是 path/model 来源，避免预检要求必须先导入模型",
+    "options": [],
+    "min": null,
+    "max": null,
+    "step": null,
+    "pathKind": null,
+    "source": "cli"
+  }
+]
