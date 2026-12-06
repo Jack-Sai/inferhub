@@ -275,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn 路径参数需要_pathKind_否则_schema_校验失败() {
+    fn 路径参数缺少_path_kind_时_schema_校验失败() {
         let def = crate::domain::params::ParamDef {
             key: "--lora".into(),
             label: "LoRA".into(),
