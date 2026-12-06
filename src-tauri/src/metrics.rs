@@ -21,10 +21,16 @@ pub struct ThroughputSample {
 
 /// `123.45 tok/s`、`45.3 tokens/s`、`81.05 tokens per second` 等写法。
 ///
-/// 注意 `tok/s` 与 `tokens/s` 都要覆盖：前者是 llama.cpp 的惯例写法，后者是 vLLM 的。
+/// 注意 `tok/s` 与 `tokens/s` 都要覆盖：前者是 llama.cpp 的惯例写法，后者是 vLLM 的；
+/// `t/s` 是部分客户端的简写。
 static TOKENS_PER_SEC: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(\d+(?:\.\d+)?)\s*(?:tok(?:en)?s?/s(?:ec)?|tokens?\s+per\s+second)")
+    Regex::new(r"(?i)(\d+(?:\.\d+)?)\s*(?:tok(?:en)?s?/s(?:ec)?|t/s|tokens?\s+per\s+second)")
         .expect("tok/s 正则固定合法")
+});
+
+/// `prompt eval time =   200.00 ms /   10 tokens` 的总耗时，作为首 token 延迟。
+static PROMPT_EVAL_TIME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)prompt\s+eval\s+time\s*=\s*(\d+(?:\.\d+)?)\s*ms").expect("prompt eval 正则固定合法")
 });
 
 /// `TTFT: 120 ms` / `ttft = 0.12s`
@@ -34,6 +40,21 @@ static TTFT: LazyLock<Regex> = LazyLock::new(|| {
 
 /// 解析单行日志。同时命中两项时返回完整样本，只命中一项也可返回。
 pub fn parse_line(line: &str, ts_ms: i64) -> Option<ThroughputSample> {
+    // llama.cpp 的 prompt eval 是预填充阶段，其 tokens/s 与生成阶段量级差一倍以上，
+    // 混进同一条曲线会呈现锯齿。这里只用它产出 TTFT（预填充耗时），不产出生成吞吐。
+    if let Some(caps) = PROMPT_EVAL_TIME.captures(line) {
+        let ms = caps.get(1)?.as_str().parse::<f64>().ok()?;
+        if !ms.is_finite() {
+            return None;
+        }
+        return Some(ThroughputSample {
+            ts_ms,
+            tokens_per_second: None,
+            ttft_ms: Some(ms),
+            source: truncate(line, 240),
+        });
+    }
+
     let tps = TOKENS_PER_SEC
         .captures(line)
         .and_then(|caps| caps.get(1))
@@ -97,6 +118,36 @@ mod tests {
         let sample = parse_line("12.5 tok/s", 9).unwrap();
         assert_eq!(sample.tokens_per_second, Some(12.5));
         assert_eq!(parse_line("7 tok/sec", 10).unwrap().tokens_per_second, Some(7.0));
+    }
+
+    #[test]
+    fn 解析_t_s_简写() {
+        let sample = parse_line("generation: 62.5 t/s", 11).unwrap();
+        assert_eq!(sample.tokens_per_second, Some(62.5));
+    }
+
+    #[test]
+    fn 解析新版_llama_perf_context_print_格式() {
+        let line = "llama_perf_context_print:        eval time =    8765.43 ms /   128 runs (   68.48 ms per token,    14.60 tokens per second)";
+        let sample = parse_line(line, 12).unwrap();
+        assert_eq!(sample.tokens_per_second, Some(14.60));
+    }
+
+    #[test]
+    fn prompt_eval_行只产出_ttft_不污染生成吞吐曲线() {
+        // 预填充吞吐通常是生成吞吐的数倍，混进同一条曲线会呈锯齿
+        let line = "llama_perf_context_print: prompt eval time =     512.00 ms /    32 tokens (   16.00 ms per token,    62.50 tokens per second)";
+        let sample = parse_line(line, 13).unwrap();
+        assert_eq!(sample.ttft_ms, Some(512.0), "预填充耗时应当作首 token 延迟");
+        assert_eq!(sample.tokens_per_second, None, "prompt 阶段不能产出生成吞吐");
+    }
+
+    #[test]
+    fn 同一行里的毫秒每_token_不会被误当成吞吐() {
+        // `15.62 ms per token` 后面紧跟 `64.02 tokens per second`，只能取后者
+        let line = "eval time =    1234.56 ms /   100 runs (   15.62 ms per token,    64.02 tokens per second)";
+        let sample = parse_line(line, 14).unwrap();
+        assert_eq!(sample.tokens_per_second, Some(64.02));
     }
 
     #[test]
