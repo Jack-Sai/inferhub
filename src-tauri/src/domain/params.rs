@@ -104,7 +104,13 @@ pub fn parse_schema(raw: &str) -> Result<Vec<ParamDef>, String> {
     Ok(defs)
 }
 
-/// 内置的 llama.cpp 参数模板：新建引擎时可直接采用，省去手写 Schema。
+/// 内置的 llama.cpp (`llama-server`) 参数模板。
+///
+/// 参数名一律用 llama.cpp 的短形式（`-m` / `-c` / `-ngl`），与官方文档和社区启动
+/// 脚本一致，便于用户对照自己的命令。长参数名写在 `label` 与 `description` 里。
+///
+/// 刻意不内置 `-fa`：新版 llama.cpp 需要 `-fa on|off|auto` 带值，旧版是纯开关，
+/// 按布尔值拼装必然在其中一侧报错，交给用户按自己的版本添加。
 pub fn llama_cpp_preset() -> Vec<ParamDef> {
     let def = |key: &str, label: &str, kind: ParamKind, group: &str, default: Option<Value>| ParamDef {
         key: key.to_string(),
@@ -124,62 +130,56 @@ pub fn llama_cpp_preset() -> Vec<ParamDef> {
     vec![
         ParamDef {
             source: ParamSource::Model,
-            description: Some("由所选模型自动填充".to_string()),
-            ..def("--model", "模型文件", ParamKind::Path, "基础设置", None)
-        },
-        ParamDef {
-            description: Some("本地 API 监听端口，启动前会做占用检测".to_string()),
-            min: Some(1.0),
-            max: Some(65535.0),
-            step: Some(1.0),
-            ..def("--port", "监听端口", ParamKind::Integer, "基础设置", Some(Value::from(8080)))
+            path_kind: Some(PathKind::File),
+            description: Some("由所选模型自动填充，对应 --model".to_string()),
+            ..def("-m", "模型路径", ParamKind::Path, "基础设置", None)
         },
         ParamDef {
             description: Some("监听地址，0.0.0.0 允许局域网访问".to_string()),
             ..def("--host", "监听地址", ParamKind::String, "基础设置", Some(Value::from("127.0.0.1")))
         },
         ParamDef {
+            description: Some("启动前会检测该端口是否被占用".to_string()),
+            min: Some(1.0),
+            max: Some(65535.0),
+            step: Some(1.0),
+            ..def("--port", "监听端口", ParamKind::Integer, "基础设置", Some(Value::from(8080)))
+        },
+        ParamDef {
+            description: Some("上下文窗口大小，对应 --ctx-size".to_string()),
             min: Some(512.0),
             max: Some(1048576.0),
             step: Some(512.0),
-            ..def("--ctx-size", "上下文长度", ParamKind::Integer, "基础设置", Some(Value::from(4096)))
+            ..def("-c", "上下文长度", ParamKind::Integer, "基础设置", Some(Value::from(8192)))
+        },
+        ParamDef {
+            description: Some(
+                "卸载到 GPU 的层数，对应 --n-gpu-layers；无可用 GPU 时 llama.cpp 会自动忽略".to_string(),
+            ),
+            min: Some(0.0),
+            max: Some(999.0),
+            step: Some(1.0),
+            ..def("-ngl", "GPU 卸载层数", ParamKind::Integer, "显存卸载", Some(Value::from(99)))
         },
         ParamDef {
             min: Some(1.0),
-            max: Some(64.0),
+            max: Some(256.0),
             step: Some(1.0),
-            ..def("--n-gpu-layers", "GPU 卸载层数", ParamKind::Integer, "显存卸载", Some(Value::from(0)))
+            ..def("-t", "线程数", ParamKind::Integer, "并发调度", Some(Value::from(8)))
         },
         ParamDef {
             min: Some(1.0),
-            max: Some(64.0),
+            max: Some(8192.0),
             step: Some(1.0),
-            ..def("--threads", "线程数", ParamKind::Integer, "并发调度", Some(Value::from(8)))
+            ..def("-b", "批大小", ParamKind::Integer, "并发调度", Some(Value::from(512)))
         },
         ParamDef {
-            min: Some(1.0),
-            max: Some(512.0),
-            step: Some(1.0),
-            ..def("--batch-size", "批大小", ParamKind::Integer, "并发调度", Some(Value::from(512)))
+            options: vec!["f16".into(), "q8_0".into(), "q4_0".into()],
+            ..def("-ctk", "K 缓存类型", ParamKind::Enum, "KV 缓存", Some(Value::from("f16")))
         },
         ParamDef {
-            ..def("--flash-attn", "Flash Attention", ParamKind::Boolean, "KV 缓存", Some(Value::from(true)))
-        },
-        ParamDef {
-            options: vec![
-                "f16".into(),
-                "q8_0".into(),
-                "q4_0".into(),
-            ],
-            ..def("--cache-type-k", "K 缓存类型", ParamKind::Enum, "KV 缓存", Some(Value::from("f16")))
-        },
-        ParamDef {
-            options: vec![
-                "f16".into(),
-                "q8_0".into(),
-                "q4_0".into(),
-            ],
-            ..def("--cache-type-v", "V 缓存类型", ParamKind::Enum, "KV 缓存", Some(Value::from("f16")))
+            options: vec!["f16".into(), "q8_0".into(), "q4_0".into()],
+            ..def("-ctv", "V 缓存类型", ParamKind::Enum, "KV 缓存", Some(Value::from("f16")))
         },
     ]
 }
@@ -208,10 +208,22 @@ mod tests {
     fn 内置模板可被自身校验通过() {
         let raw = serde_json::to_string(&llama_cpp_preset()).unwrap();
         let defs = parse_schema(&raw).expect("内置模板必须自洽");
-        assert_eq!(defs.len(), 10);
+        assert_eq!(defs.len(), 9);
         // 模型参数必须来自模型选择，而不是用户手填
-        let model = defs.iter().find(|d| d.key == "--model").unwrap();
+        let model = defs.iter().find(|d| d.key == "-m").unwrap();
         assert_eq!(model.source, ParamSource::Model);
+        assert_eq!(model.path_kind, Some(PathKind::File));
+    }
+
+    #[test]
+    fn 内置模板覆盖_llama_cpp_的关键参数() {
+        let keys: Vec<String> = llama_cpp_preset().into_iter().map(|d| d.key).collect();
+        for required in ["-m", "-c", "-ngl", "--port"] {
+            assert!(keys.contains(&required.to_string()), "模板缺少关键参数 {required}，实际：{keys:?}");
+        }
+        // 端口默认值必须是 llama.cpp 的惯例端口，否则用户每次都要手改
+        let port = llama_cpp_preset().into_iter().find(|d| d.key == "--port").unwrap();
+        assert_eq!(port.default, Some(Value::from(8080)));
     }
 
     #[test]

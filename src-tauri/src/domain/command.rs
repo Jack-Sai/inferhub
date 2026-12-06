@@ -171,36 +171,60 @@ mod tests {
         }
     }
 
+    fn bool_def() -> crate::domain::params::ParamDef {
+        crate::domain::params::ParamDef {
+            key: "--mlock".into(),
+            label: "锁定内存".into(),
+            kind: ParamKind::Boolean,
+            default: Some(Value::Bool(true)),
+            group: "基础设置".into(),
+            description: None,
+            options: vec![],
+            min: None,
+            max: None,
+            step: None,
+            path_kind: None,
+            source: ParamSource::Cli,
+        }
+    }
+
     #[test]
     fn 布尔参数为真时只输出开关名() {
-        let engine = engine_with(llama_cpp_preset());
+        let engine = engine_with(vec![bool_def()]);
         let spec = build(&engine, None, &BTreeMap::new()).unwrap();
-        assert!(spec.args.contains(&"--flash-attn".to_string()));
-        // 布尔开关不应拼出 "--flash-attn true"
+        assert_eq!(spec.args, vec!["--mlock".to_string()]);
+        // 布尔开关不应拼出 "--mlock true"
         assert!(!spec.args.contains(&"true".to_string()), "布尔开关不能带值");
     }
 
     #[test]
     fn 布尔参数显式为假时完全不出现在命令里() {
-        let engine = engine_with(llama_cpp_preset());
+        let engine = engine_with(vec![bool_def()]);
         let mut values = BTreeMap::new();
-        values.insert("--flash-attn".to_string(), Value::Bool(false));
+        values.insert("--mlock".to_string(), Value::Bool(false));
         let spec = build(&engine, None, &values).unwrap();
-        assert!(!spec.args.contains(&"--flash-attn".to_string()), "false 不应产生任何参数");
+        assert!(spec.args.is_empty(), "false 不应产生任何参数，实际：{:?}", spec.args);
     }
 
     #[test]
     fn 参数顺序与_schema_声明顺序一致() {
         let engine = engine_with(llama_cpp_preset());
         let spec = build(&engine, Some("/models/a.gguf"), &BTreeMap::new()).unwrap();
-        let order: Vec<&str> = spec.args.iter().filter(|a| a.starts_with("--")).map(|s| s.as_str()).collect();
-        assert_eq!(
-            order,
-            vec![
-                "--model", "--port", "--host", "--ctx-size", "--n-gpu-layers", "--threads", "--batch-size",
-                "--flash-attn", "--cache-type-k", "--cache-type-v"
-            ]
-        );
+        let order: Vec<&str> = spec.args.iter().filter(|a| a.starts_with('-')).map(|s| s.as_str()).collect();
+        assert_eq!(order, vec!["-m", "--host", "--port", "-c", "-ngl", "-t", "-b", "-ctk", "-ctv"]);
+    }
+
+    #[test]
+    fn 模板默认值能拼出_llama_server_的典型命令() {
+        // 对应用户日常手写的：llama-server.exe -m <model> -c 8192 -ngl 99 --port 8080
+        let engine = engine_with(llama_cpp_preset());
+        let spec = build(&engine, Some("D:\\models\\qwen2.5-7b-q4_k_m.gguf"), &BTreeMap::new()).unwrap();
+        let joined = spec.args.join(" ");
+        assert!(joined.contains("-m D:\\models\\qwen2.5-7b-q4_k_m.gguf"), "模型参数拼接错误：{joined}");
+        assert!(joined.contains("-c 8192"), "上下文默认值应为 8192：{joined}");
+        assert!(joined.contains("-ngl 99"), "GPU 层数默认值应为 99：{joined}");
+        assert!(joined.contains("--port 8080"), "端口默认值应为 8080：{joined}");
+        assert_eq!(spec.working_dir, engine.working_dir, "必须带上工作目录");
     }
 
     #[test]
@@ -208,7 +232,7 @@ mod tests {
         let engine = engine_with(llama_cpp_preset());
         let model = "D:\\我的 模型\\qwen q4.gguf";
         let spec = build(&engine, Some(model), &BTreeMap::new()).unwrap();
-        let idx = spec.args.iter().position(|a| a == "--model").unwrap();
+        let idx = spec.args.iter().position(|a| a == "-m").unwrap();
         assert_eq!(spec.args[idx + 1], model, "含空格与中文的路径必须原样作为单个参数");
         // 预览时才加引号
         assert!(spec.preview().contains("\"D:\\我的 模型\\qwen q4.gguf\""));
@@ -218,7 +242,7 @@ mod tests {
     fn 未选择模型时不输出空的模型参数() {
         let engine = engine_with(llama_cpp_preset());
         let spec = build(&engine, None, &BTreeMap::new()).unwrap();
-        assert!(!spec.args.contains(&"--model".to_string()));
+        assert!(!spec.args.contains(&"-m".to_string()));
         assert!(!spec.args.contains(&"".to_string()));
     }
 

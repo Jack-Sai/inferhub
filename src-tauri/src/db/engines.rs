@@ -147,7 +147,14 @@ mod tests {
         assert!(created.id > 0);
         let fetched = get(&db, created.id).unwrap();
         assert_eq!(fetched.env.get("CUDA_VISIBLE_DEVICES").map(String::as_str), Some("0"));
-        assert_eq!(fetched.params.len(), 10);
+        // 参数是整块 JSON 落库的：不钉死数量（模板会演进），而是核对键集合完全一致
+        let preset = draft("llama");
+        let expected: Vec<&str> = preset.params.iter().map(|p| p.key.as_str()).collect();
+        let actual: Vec<&str> = fetched.params.iter().map(|p| p.key.as_str()).collect();
+        assert_eq!(actual, expected, "参数定义必须原样往返");
+        for key in ["-m", "-c", "-ngl", "--port"] {
+            assert!(actual.contains(&key), "模板应包含核心参数 {key}");
+        }
         assert_eq!(fetched.name, "llama");
     }
 
