@@ -1,42 +1,64 @@
 /* ==========================================================================
    InferHub 设计令牌与全局样式
-   - 深色底为主，不用纯黑（避免与 OLED 真黑边界融合）
-   - 颜色是数据的身份：CPU 冷蓝 / GPU 暖橙 / 内存青绿 / 显存紫 / 吞吐品红
+   - 现代极简浅色主题，对齐 Windows 11 Fluent：中性灰底 + 白色卡面 + 系统蓝强调
+   - 层次靠"底色 → 卡面 → 描边 → 极轻阴影"表达，不用纯黑背景与粗边框
+   - 颜色是数据的身份：CPU 天蓝 / 内存薄荷 / GPU 暖橙 / 显存紫 / 吞吐玫红
    - 数值统一等宽字体，保证每秒更新时数字不跳动
    ========================================================================== */
 
 :root {
-  --bg-app: #0b1016;
-  --bg-panel: #121820;
-  --bg-panel-2: #161e28;
-  --bg-sunken: #080c11;
-  --bg-hover: #1b2430;
-  --border: #202a36;
-  --border-strong: #2c3846;
+  color-scheme: light;
 
-  --text: #e6edf3;
-  --text-dim: #9aa7b6;
-  --text-faint: #6a7787;
+  /* 表面：应用底 / 侧栏 / 卡面 / 次级面（表头、工具条）/ 凹陷面（输入框） */
+  --bg-app: #f9fafb;
+  --bg-sidebar: #f3f4f6;
+  --bg-panel: #ffffff;
+  --bg-panel-2: #f9fafb;
+  --bg-sunken: #f3f4f6;
+  --bg-hover: #e9ebef;
 
-  --accent: #22d3ee;
-  --accent-hover: #67e8f9;
-  --accent-soft: rgba(34, 211, 238, 0.12);
+  --border: #e5e7eb;
+  --border-strong: #d8dbe0;
+  --divider: #f3f4f6;
 
-  --cpu: #38bdf8;
-  --mem: #2dd4bf;
-  --gpu: #fb923c;
-  --vram: #a78bfa;
-  --tps: #f472b6;
+  /* 文字：主 / 次 / 弱，最深只到 gray-900，不用纯黑 */
+  --text: #111827;
+  --text-dim: #4b5563;
+  --text-faint: #9ca3af;
 
-  --ok: #34d399;
-  --warn: #fbbf24;
-  --danger: #f87171;
+  /* 强调色 = Windows 11 系统蓝 */
+  --accent: #0067c0;
+  --accent-hover: #005aa8;
+  --accent-active: #004f93;
+  --accent-soft: rgba(0, 103, 192, 0.1);
+  --accent-ring: rgba(0, 103, 192, 0.2);
+
+  /* 数据配色：柔和不刺眼，白底上足够清晰 */
+  --cpu: #2b88d8;
+  --mem: #0d9488;
+  --gpu: #f59e0b;
+  --vram: #8b5cf6;
+  --tps: #db2777;
+
+  --ok: #107c10;
+  --ok-soft: rgba(16, 124, 16, 0.1);
+  --warn: #b45309;
+  --warn-soft: rgba(245, 158, 11, 0.14);
+  --danger: #c42b1c;
+  --danger-soft: #fef2f2;
 
   --mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, "Cascadia Mono", monospace;
-  --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  /* 中文优先落到雅黑/苹方，末尾补思源与通用无衬线，避免少数环境退化成衬线体 */
+  --sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", Inter, -apple-system,
+    BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Source Han Sans SC", sans-serif;
 
-  --radius: 10px;
-  --radius-lg: 12px;
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 10px;
+
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-md: 0 6px 18px rgba(16, 24, 40, 0.09);
+  --focus-ring: 0 0 0 3px var(--accent-ring);
 }
 
 * {
@@ -60,6 +82,10 @@ body {
   overflow: hidden;
 }
 
+::selection {
+  background: rgba(0, 103, 192, 0.16);
+}
+
 button,
 input,
 select,
@@ -67,6 +93,7 @@ textarea {
   font-family: inherit;
   font-size: inherit;
   color: inherit;
+  accent-color: var(--accent);
 }
 
 ::-webkit-scrollbar {
@@ -79,14 +106,14 @@ textarea {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #27313f;
+  background: #d5d8dd;
   border: 2px solid transparent;
   background-clip: content-box;
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #354354;
+  background: #bcc1c9;
   background-clip: content-box;
 }
 
@@ -94,16 +121,17 @@ textarea {
 
 .shell {
   display: grid;
-  grid-template-columns: 212px minmax(0, 1fr);
+  grid-template-columns: 216px minmax(0, 1fr);
   height: 100vh;
   overflow: hidden;
+  background: var(--bg-app);
 }
 
 .sidebar {
   display: flex;
   flex-direction: column;
   border-right: 1px solid var(--border);
-  background: linear-gradient(180deg, #0d131a 0%, #0a0f15 100%);
+  background: var(--bg-sidebar);
   min-height: 0;
 }
 
@@ -111,22 +139,23 @@ textarea {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 18px 16px 14px;
+  padding: 18px 16px 16px;
 }
 
 .brand-mark {
   width: 26px;
   height: 26px;
   border-radius: 8px;
-  background: linear-gradient(135deg, #22d3ee 0%, #0ea5e9 55%, #6366f1 100%);
-  box-shadow: 0 4px 14px rgba(34, 211, 238, 0.25);
+  background: linear-gradient(135deg, #2b88d8 0%, #0067c0 60%, #005aa8 100%);
+  box-shadow: 0 2px 6px rgba(0, 103, 192, 0.28);
   flex: 0 0 auto;
 }
 
 .brand-name {
   font-size: 14px;
-  font-weight: 650;
-  letter-spacing: 0.01em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
 }
 
 .brand-sub {
@@ -140,33 +169,53 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 6px 8px;
+  padding: 4px 10px;
 }
 
 .nav-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 9px 10px;
-  border: 0;
-  border-radius: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--text-dim);
   cursor: pointer;
   font-size: 13px;
   text-align: left;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
 .nav-item:hover {
-  background: var(--bg-hover);
+  background: rgba(17, 24, 39, 0.045);
   color: var(--text);
 }
 
 .nav-item.active {
-  background: var(--accent-soft);
+  background: var(--bg-panel);
+  border-color: rgba(17, 24, 39, 0.04);
+  box-shadow: var(--shadow-sm);
   color: var(--accent);
-  font-weight: 550;
+  font-weight: 600;
+}
+
+/* Windows 11 NavigationView 的选中指示条 */
+.nav-item.active::before {
+  content: "";
+  position: absolute;
+  left: -7px;
+  top: 50%;
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+  background: var(--accent);
+  transform: translateY(-50%);
+}
+
+.nav-item:active {
+  transform: scale(0.98);
 }
 
 .nav-glyph {
@@ -174,6 +223,10 @@ textarea {
   text-align: center;
   font-size: 13px;
   opacity: 0.9;
+}
+
+.nav-item.active .nav-glyph {
+  opacity: 1;
 }
 
 .sidebar-foot {
@@ -184,7 +237,7 @@ textarea {
   color: var(--text-faint);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .workspace {
@@ -198,14 +251,14 @@ textarea {
   display: flex;
   align-items: center;
   gap: 18px;
-  padding: 0 20px;
+  padding: 0 24px;
   border-bottom: 1px solid var(--border);
-  background: rgba(18, 24, 32, 0.72);
-  backdrop-filter: blur(10px);
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(12px);
 }
 
 .topbar-title {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--text);
 }
@@ -213,7 +266,7 @@ textarea {
 .topbar-metrics {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 18px;
   margin-left: auto;
 }
 
@@ -228,8 +281,9 @@ textarea {
 .topbar-metric b {
   font-family: var(--mono);
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 
 .proc-pill {
@@ -239,15 +293,16 @@ textarea {
   height: 26px;
   padding: 0 11px;
   border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-panel-2);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-sm);
   font-size: 11.5px;
   color: var(--text-dim);
 }
 
 .content {
   overflow-y: auto;
-  padding: 20px 22px 40px;
+  padding: 20px 24px 44px;
   min-height: 0;
 }
 
@@ -258,20 +313,22 @@ textarea {
   align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 16px;
+  margin-bottom: 18px;
 }
 
 .page-title {
-  font-size: 18px;
-  font-weight: 620;
-  letter-spacing: -0.01em;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
   margin: 0;
+  color: var(--text);
 }
 
 .page-desc {
-  margin: 4px 0 0;
+  margin: 5px 0 0;
   font-size: 12.5px;
   color: var(--text-dim);
+  max-width: 72ch;
 }
 
 .page-actions {
@@ -286,6 +343,7 @@ textarea {
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
 
@@ -298,14 +356,15 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 13px 16px;
   border-bottom: 1px solid var(--border);
 }
 
 .card-title {
   font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: 0.01em;
+  letter-spacing: 0;
+  color: var(--text);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -318,7 +377,7 @@ textarea {
 }
 
 .card-body {
-  padding: 14px;
+  padding: 16px;
 }
 
 .card-body.flush {
@@ -349,67 +408,93 @@ textarea {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 12px;
+  height: 32px;
+  padding: 0 14px;
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--bg-panel-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
   color: var(--text);
   font-size: 12.5px;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  box-shadow: var(--shadow-sm);
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease,
+    transform 0.1s ease;
 }
 
 .btn:hover:not(:disabled) {
-  background: var(--bg-hover);
-  border-color: #3a4859;
+  background: var(--bg-panel-2);
+  border-color: #c9ccd2;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.95);
 }
 
 .btn:disabled {
-  opacity: 0.45;
+  opacity: 0.5;
   cursor: not-allowed;
+  box-shadow: none;
 }
 
 .btn-primary {
   background: var(--accent);
-  border-color: transparent;
-  color: #052028;
-  font-weight: 620;
+  border-color: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 103, 192, 0.24);
 }
 
 .btn-primary:hover:not(:disabled) {
   background: var(--accent-hover);
-  border-color: transparent;
+  border-color: var(--accent-hover);
+}
+
+.btn-primary:active:not(:disabled) {
+  background: var(--accent-active);
+  border-color: var(--accent-active);
 }
 
 .btn-ghost {
   background: transparent;
   border-color: transparent;
   color: var(--text-dim);
+  box-shadow: none;
 }
 
 .btn-ghost:hover:not(:disabled) {
-  background: var(--bg-hover);
+  background: rgba(17, 24, 39, 0.05);
+  border-color: transparent;
   color: var(--text);
 }
 
+/* 幽灵危险按钮：平时是普通文字色，悬停才染红 —— 破坏性操作不该一直抢夺注意力 */
 .btn-danger {
   background: transparent;
-  border-color: rgba(248, 113, 113, 0.32);
-  color: var(--danger);
+  border-color: transparent;
+  color: var(--text-dim);
+  box-shadow: none;
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: rgba(248, 113, 113, 0.12);
-  border-color: rgba(248, 113, 113, 0.55);
+  background: var(--danger-soft);
+  border-color: rgba(196, 43, 28, 0.18);
+  color: var(--danger);
 }
 
 .btn-sm {
   height: 26px;
-  padding: 0 9px;
+  padding: 0 10px;
   font-size: 11.5px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
+}
+
+.btn:focus-visible,
+.nav-item:focus-visible,
+.switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* ---------- 表单 ---------- */
@@ -421,8 +506,15 @@ textarea {
   min-width: 0;
 }
 
+/* 让字段内的操作按钮只占自身宽度，不被 column flex 拉满 */
+.field-end {
+  align-items: flex-end;
+  justify-content: flex-end;
+}
+
 .field-label {
   font-size: 11.5px;
+  font-weight: 500;
   color: var(--text-dim);
   display: flex;
   align-items: center;
@@ -431,6 +523,7 @@ textarea {
 
 .field-hint {
   font-size: 11px;
+  font-weight: 400;
   color: var(--text-faint);
 }
 
@@ -440,12 +533,18 @@ textarea {
   width: 100%;
   height: 32px;
   padding: 0 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
   background: var(--bg-sunken);
   color: var(--text);
   outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.input:hover,
+.select:hover,
+.textarea:hover {
+  background-color: #eef0f3;
 }
 
 .input::placeholder,
@@ -453,11 +552,14 @@ textarea {
   color: var(--text-faint);
 }
 
+/* 只用 background-color：用 background 简写会把 select 的箭头背景图一起清掉 */
 .input:focus,
 .select:focus,
 .textarea:focus {
+  background-color: var(--bg-panel);
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--focus-ring);
+  outline: none;
 }
 
 .input.mono,
@@ -476,18 +578,19 @@ textarea {
 
 .select {
   appearance: none;
-  background-image: linear-gradient(45deg, transparent 50%, var(--text-faint) 50%),
-    linear-gradient(135deg, var(--text-faint) 50%, transparent 50%);
-  background-position: calc(100% - 14px) 14px, calc(100% - 9px) 14px;
+  background-image: linear-gradient(45deg, transparent 50%, #9ca3af 50%),
+    linear-gradient(135deg, #9ca3af 50%, transparent 50%);
+  background-position: calc(100% - 15px) 14px, calc(100% - 10px) 14px;
   background-size: 5px 5px, 5px 5px;
   background-repeat: no-repeat;
-  padding-right: 26px;
+  padding-right: 28px;
+  cursor: pointer;
 }
 
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 13px;
+  gap: 14px;
 }
 
 .form-grid .span-2 {
@@ -507,35 +610,44 @@ textarea {
 /* 开关 */
 .switch {
   position: relative;
-  width: 36px;
+  width: 38px;
   height: 20px;
   border: 0;
   border-radius: 999px;
-  background: #2a3441;
+  background: #d1d5db;
   cursor: pointer;
   padding: 0;
-  transition: background 0.16s ease;
+  transition: background-color 0.2s ease;
   flex: 0 0 auto;
 }
 
 .switch::after {
   content: "";
   position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 16px;
-  height: 16px;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  background: #dfe7ef;
-  transition: left 0.16s ease;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.24);
+  transition: left 0.18s ease;
+}
+
+.switch:hover {
+  background: #c4c9d1;
 }
 
 .switch[aria-checked="true"] {
   background: var(--accent);
 }
 
+.switch[aria-checked="true"]:hover {
+  background: var(--accent-hover);
+}
+
 .switch[aria-checked="true"]::after {
-  left: 18px;
+  left: 21px;
 }
 
 /* 滑块 */
@@ -569,35 +681,37 @@ textarea {
   border: 1px solid transparent;
   border-radius: 999px;
   font-size: 11px;
+  font-weight: 500;
   white-space: nowrap;
 }
 
 .badge-muted {
-  background: rgba(154, 167, 182, 0.1);
+  background: var(--bg-sunken);
+  border-color: var(--border);
   color: var(--text-dim);
 }
 
 .badge-ok {
-  background: rgba(52, 211, 153, 0.12);
-  border-color: rgba(52, 211, 153, 0.26);
+  background: var(--ok-soft);
+  border-color: rgba(16, 124, 16, 0.2);
   color: var(--ok);
 }
 
 .badge-warn {
-  background: rgba(251, 191, 36, 0.12);
-  border-color: rgba(251, 191, 36, 0.26);
+  background: var(--warn-soft);
+  border-color: rgba(180, 83, 9, 0.2);
   color: var(--warn);
 }
 
 .badge-fail {
-  background: rgba(248, 113, 113, 0.12);
-  border-color: rgba(248, 113, 113, 0.26);
+  background: rgba(196, 43, 28, 0.08);
+  border-color: rgba(196, 43, 28, 0.2);
   color: var(--danger);
 }
 
 .badge-accent {
   background: var(--accent-soft);
-  border-color: rgba(34, 211, 238, 0.26);
+  border-color: rgba(0, 103, 192, 0.2);
   color: var(--accent);
 }
 
@@ -616,8 +730,8 @@ textarea {
 
 .dot.starting,
 .dot.stopping {
-  background: var(--warn);
-  animation: breathe 1.2s ease-in-out infinite;
+  background: var(--gpu);
+  animation: breathe-warn 1.2s ease-in-out infinite;
 }
 
 .dot.crashed {
@@ -627,10 +741,20 @@ textarea {
 @keyframes breathe {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.5);
+    box-shadow: 0 0 0 0 rgba(16, 124, 16, 0.4);
   }
   55% {
-    box-shadow: 0 0 0 5px rgba(52, 211, 153, 0);
+    box-shadow: 0 0 0 5px rgba(16, 124, 16, 0);
+  }
+}
+
+@keyframes breathe-warn {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45);
+  }
+  55% {
+    box-shadow: 0 0 0 5px rgba(245, 158, 11, 0);
   }
 }
 
@@ -639,15 +763,22 @@ textarea {
 .metric-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
-  gap: 10px;
+  gap: 12px;
 }
 
 .metric {
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 11px 13px;
+  box-shadow: var(--shadow-sm);
+  padding: 12px 14px;
   min-width: 0;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.metric:hover {
+  border-color: #dfe2e7;
+  box-shadow: 0 4px 12px rgba(16, 24, 40, 0.07);
 }
 
 .metric-label {
@@ -656,7 +787,7 @@ textarea {
   gap: 6px;
   font-size: 11px;
   color: var(--text-faint);
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
 }
 
 .metric-swatch {
@@ -668,34 +799,23 @@ textarea {
 
 .metric-value {
   font-family: var(--mono);
-  font-size: 18px;
-  font-weight: 500;
+  font-size: 20px;
+  font-weight: 600;
   letter-spacing: -0.02em;
-  margin-top: 6px;
+  margin-top: 7px;
   line-height: 1.2;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 
 .metric-sub {
   font-family: var(--mono);
   font-size: 10.5px;
-  color: var(--text-dim);
-  margin-top: 3px;
-}
-
-.metric-value.cpu {
-  color: var(--cpu);
-}
-.metric-value.mem {
-  color: var(--mem);
-}
-.metric-value.gpu {
-  color: var(--gpu);
-}
-.metric-value.vram {
-  color: var(--vram);
-}
-.metric-value.tps {
-  color: var(--tps);
+  color: var(--text-faint);
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ---------- 表格 ---------- */
@@ -707,21 +827,21 @@ textarea {
 }
 
 .table th {
-  padding: 8px 12px;
+  padding: 9px 16px;
   text-align: left;
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 500;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--text-faint);
+  color: var(--text-dim);
+  background: var(--bg-panel-2);
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
 
 .table td {
-  padding: 9px 12px;
-  border-bottom: 1px solid var(--border);
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--divider);
   vertical-align: middle;
+  color: var(--text);
 }
 
 .table tr:last-child td {
@@ -729,12 +849,13 @@ textarea {
 }
 
 .table tr:hover td {
-  background: rgba(255, 255, 255, 0.014);
+  background: #fafbfc;
 }
 
 .mono {
   font-family: var(--mono);
   font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
 }
 
 .ellipsis {
@@ -745,7 +866,7 @@ textarea {
 }
 
 .empty {
-  padding: 30px 16px;
+  padding: 34px 16px;
   text-align: center;
   color: var(--text-faint);
   font-size: 12.5px;
@@ -754,22 +875,23 @@ textarea {
 /* ---------- 命令预览 ---------- */
 
 .command-preview {
-  background: var(--bg-sunken);
+  background: #f8fafc;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  padding: 11px 13px;
   font-family: var(--mono);
   font-size: 11.5px;
   line-height: 1.7;
-  color: #a5f3fc;
+  color: #334155;
   word-break: break-all;
   max-height: 132px;
   overflow-y: auto;
 }
 
 .command-preview .prompt {
-  color: var(--text-faint);
-  margin-right: 6px;
+  color: var(--accent);
+  font-weight: 600;
+  margin-right: 7px;
   user-select: none;
 }
 
@@ -784,8 +906,8 @@ textarea {
   display: flex;
   align-items: flex-start;
   gap: 9px;
-  padding: 9px 0;
-  border-bottom: 1px dashed var(--border);
+  padding: 10px 0;
+  border-bottom: 1px solid var(--divider);
 }
 
 .check-item:last-child {
@@ -811,14 +933,14 @@ textarea {
 .check-suggestion {
   font-size: 11.5px;
   color: var(--warn);
-  margin-top: 2px;
+  margin-top: 3px;
 }
 
 /* ---------- 崩溃横幅 ---------- */
 
 .crash-banner {
-  border-color: rgba(248, 113, 113, 0.45);
-  background: rgba(248, 113, 113, 0.06);
+  border-color: rgba(196, 43, 28, 0.22);
+  background: #fff7f6;
 }
 
 .crash-body {
@@ -837,40 +959,42 @@ textarea {
   align-items: baseline;
   gap: 8px;
   font-size: 12.5px;
+  font-weight: 500;
   color: var(--text);
 }
 
 .crash-code {
   font-family: var(--mono);
   font-size: 11px;
+  font-weight: 400;
   color: var(--text-faint);
 }
 
 .crash-stderr {
-  margin-top: 6px;
+  margin-top: 7px;
   max-height: 132px;
   overflow: auto;
-  border: 1px solid rgba(248, 113, 113, 0.32);
-  border-radius: 6px;
-  background: rgba(69, 10, 10, 0.42);
-  padding: 6px 8px;
+  border: 1px solid rgba(196, 43, 28, 0.16);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  padding: 7px 9px;
 }
 
 .crash-stderr-line {
   font-family: var(--mono);
   font-size: 11px;
-  line-height: 1.6;
-  color: #fca5a5;
+  line-height: 1.7;
+  color: #b42318;
   white-space: pre-wrap;
   word-break: break-all;
 }
 
 .crash-stderr-line + .crash-stderr-line {
-  border-top: 1px solid rgba(248, 113, 113, 0.12);
+  border-top: 1px solid rgba(196, 43, 28, 0.08);
 }
 
 .crash-note {
-  margin-top: 5px;
+  margin-top: 6px;
   font-size: 11px;
   color: var(--text-faint);
 }
@@ -887,6 +1011,7 @@ textarea {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   overflow: hidden;
+  background: var(--bg-panel);
 }
 
 .param-group-head {
@@ -895,6 +1020,7 @@ textarea {
   justify-content: space-between;
   padding: 8px 12px;
   background: var(--bg-panel-2);
+  border-bottom: 1px solid var(--border);
   font-size: 11.5px;
   font-weight: 600;
   color: var(--text-dim);
@@ -905,8 +1031,12 @@ textarea {
   grid-template-columns: minmax(0, 1fr) 200px;
   align-items: center;
   gap: 12px;
-  padding: 8px 12px;
-  border-top: 1px solid var(--border);
+  padding: 9px 12px;
+  border-top: 1px solid var(--divider);
+}
+
+.param-row:first-of-type {
+  border-top: 0;
 }
 
 .param-meta {
@@ -927,7 +1057,7 @@ textarea {
 .param-desc {
   font-size: 11px;
   color: var(--text-dim);
-  margin-top: 1px;
+  margin-top: 2px;
 }
 
 /* ---------- 启动页布局 ---------- */
@@ -958,14 +1088,15 @@ textarea {
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 10px 10px 6px;
+  box-shadow: var(--shadow-sm);
+  padding: 12px 10px 8px;
 }
 
 .chart-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 4px 6px;
+  padding: 0 6px 8px;
   font-size: 11.5px;
   color: var(--text-dim);
 }
@@ -989,13 +1120,13 @@ textarea {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 9px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-panel-2);
 }
 
 .log-toolbar .input {
-  height: 26px;
+  height: 28px;
   font-size: 11.5px;
   max-width: 240px;
 }
@@ -1003,10 +1134,11 @@ textarea {
 .log-viewport {
   height: 340px;
   overflow-y: auto;
-  background: var(--bg-sunken);
+  background: #fcfcfd;
   font-family: var(--mono);
   font-size: 11.5px;
   line-height: 20px;
+  color: #374151;
   position: relative;
 }
 
@@ -1024,14 +1156,14 @@ textarea {
 .log-line {
   display: flex;
   gap: 10px;
-  padding: 0 12px;
+  padding: 0 14px;
   height: 20px;
   white-space: pre;
   overflow: hidden;
 }
 
 .log-line:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(17, 24, 39, 0.035);
 }
 
 .log-time {
@@ -1047,7 +1179,7 @@ textarea {
 }
 
 .log-stderr .log-text {
-  color: #fca5a5;
+  color: #b42318;
 }
 
 .log-warn .log-text {
@@ -1055,16 +1187,16 @@ textarea {
 }
 
 .log-highlight {
-  background: rgba(34, 211, 238, 0.22);
-  border-radius: 2px;
-  color: #e6edf3;
+  background: rgba(0, 103, 192, 0.14);
+  border-radius: 3px;
+  color: var(--accent);
 }
 
 .log-foot {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 12px;
+  padding: 7px 14px;
   border-top: 1px solid var(--border);
   font-size: 11px;
   color: var(--text-faint);
@@ -1075,8 +1207,8 @@ textarea {
 
 .toast-stack {
   position: fixed;
-  right: 18px;
-  bottom: 18px;
+  right: 20px;
+  bottom: 20px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1088,13 +1220,14 @@ textarea {
   display: flex;
   gap: 8px;
   align-items: flex-start;
-  padding: 10px 12px;
-  border: 1px solid var(--border-strong);
+  padding: 11px 13px;
+  border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
-  border-radius: 8px;
-  background: var(--bg-panel-2);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-md);
   font-size: 12px;
+  color: var(--text);
   animation: toast-in 0.18s ease;
 }
 
@@ -1103,7 +1236,7 @@ textarea {
 }
 
 .toast.warn {
-  border-left-color: var(--warn);
+  border-left-color: var(--gpu);
 }
 
 .toast-text {
@@ -1120,6 +1253,13 @@ textarea {
   font-size: 14px;
   line-height: 1;
   padding: 0 2px;
+  border-radius: 4px;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.toast-close:hover {
+  background: rgba(17, 24, 39, 0.06);
+  color: var(--text-dim);
 }
 
 @keyframes toast-in {
@@ -1152,11 +1292,28 @@ textarea {
     justify-content: center;
     padding: 10px 0;
   }
+  .nav-item.active::before {
+    left: -7px;
+  }
   .form-grid,
   .param-row {
     grid-template-columns: minmax(0, 1fr);
   }
   .form-grid .span-2 {
     grid-column: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .btn:active:not(:disabled),
+  .nav-item:active {
+    transform: none;
   }
 }
