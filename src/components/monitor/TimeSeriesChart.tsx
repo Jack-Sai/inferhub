@@ -1,12 +1,25 @@
 import { useEffect, useRef } from "react";
 import uPlot from "uplot";
 
+import { CHART_AXIS, CHART_GRID } from "../../lib/palette";
 import { formatClock } from "../../lib/format";
 
 export interface ChartSeries {
   label: string;
   color: string;
   values: Array<number | null>;
+}
+
+/**
+ * 刻度文案。吞吐图的 yMax 常常很小（空闲时只有 2），直接四舍五入会出现
+ * 「2 2 1 1 0」这种重复刻度，所以小数值保留小数。
+ */
+function formatTick(value: number): string {
+  if (!Number.isFinite(value)) return "—";
+  const abs = Math.abs(value);
+  if (abs >= 10) return String(Math.round(value));
+  if (abs >= 1) return String(Math.round(value * 10) / 10);
+  return String(Math.round(value * 100) / 100);
 }
 
 interface Props {
@@ -45,20 +58,20 @@ export function TimeSeriesChart({ series, ts, height = 132, yMax = 100, unit = "
       scales: { x: { time: true }, y: { range: [0, yMax] } },
       axes: [
         {
-          stroke: "#6a7787",
+          stroke: CHART_AXIS,
           size: 42,
           font: "10px monospace",
           ticks: { show: false },
-          grid: { stroke: "rgba(255,255,255,0.04)" },
+          grid: { stroke: CHART_GRID },
           values: (_u, vals) => vals.map((v) => formatClock(v * 1000)),
         },
         {
-          stroke: "#6a7787",
+          stroke: CHART_AXIS,
           size: 40,
           font: "10px monospace",
           ticks: { show: false },
-          grid: { stroke: "rgba(255,255,255,0.05)" },
-          values: (_u, vals) => vals.map((v) => `${Math.round(v)}${unit}`),
+          grid: { stroke: CHART_GRID },
+          values: (_u, vals) => vals.map((v) => `${formatTick(v)}${unit}`),
         },
       ],
       series: [
@@ -66,9 +79,9 @@ export function TimeSeriesChart({ series, ts, height = 132, yMax = 100, unit = "
         ...specs.map((spec) => ({
           label: spec.label,
           stroke: spec.color,
-          width: 1.5,
-          // 面积填充约 13%，过重会盖住网格线
-          fill: `${spec.color}21`,
+          width: 1.6,
+          // 面积填充约 10%，过重会盖住网格线
+          fill: `${spec.color}1a`,
           points: { show: false },
         })),
       ],

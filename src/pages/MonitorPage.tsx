@@ -6,6 +6,7 @@ import { TimeSeriesChart } from "../components/monitor/TimeSeriesChart";
 import { actions, appStore } from "../lib/appState";
 import { formatBytes, formatPercent, formatThroughput } from "../lib/format";
 import { latestSampleStore, latestThroughputStore } from "../lib/live";
+import { CHART_COLOR } from "../lib/palette";
 import { SAMPLE_WINDOW, appendCapped, toHardwareSeries, toThroughputSeries } from "../lib/series";
 import { describeStatus } from "../lib/status";
 import { useStoreValue } from "../lib/store";
@@ -130,8 +131,8 @@ export default function MonitorPage() {
           <TimeSeriesChart
             ts={series.ts}
             series={[
-              { label: "CPU", color: "#38bdf8", values: series.cpu },
-              { label: "内存", color: "#2dd4bf", values: series.memPercent },
+              { label: "CPU", color: CHART_COLOR.cpu, values: series.cpu },
+              { label: "内存", color: CHART_COLOR.mem, values: series.memPercent },
             ]}
           />
         </div>
@@ -147,8 +148,8 @@ export default function MonitorPage() {
             <TimeSeriesChart
               ts={series.ts}
               series={[
-                { label: "GPU", color: "#fb923c", values: series.gpu },
-                { label: "显存", color: "#a78bfa", values: series.vramPercent },
+                { label: "GPU", color: CHART_COLOR.gpu, values: series.gpu },
+                { label: "显存", color: CHART_COLOR.vram, values: series.vramPercent },
               ]}
             />
           </div>
@@ -162,7 +163,7 @@ export default function MonitorPage() {
           </div>
           <TimeSeriesChart
             ts={tps.ts}
-            series={[{ label: "tok/s", color: "#f472b6", values: tps.tps }]}
+            series={[{ label: "tok/s", color: CHART_COLOR.tps, values: tps.tps }]}
             yMax={Math.ceil(tpsPeak * 1.25)}
             unit=""
           />
