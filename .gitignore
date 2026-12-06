@@ -29,3 +29,6 @@ logs
 *.njsproj
 *.sln
 *.sw?
+
+# 本地协作记录（不随仓库分发）
+.workbuddy/
