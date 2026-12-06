@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { CrashBanner } from "../components/monitor/CrashBanner";
 import { LogTerminal } from "../components/monitor/LogTerminal";
 import { TimeSeriesChart } from "../components/monitor/TimeSeriesChart";
 import { actions, appStore } from "../lib/appState";
@@ -57,23 +58,7 @@ export default function MonitorPage() {
       </div>
 
       {status.kind === "crashed" ? (
-        <div
-          className="card"
-          style={{ borderColor: "rgba(248, 113, 113, 0.45)", background: "rgba(248, 113, 113, 0.06)" }}
-        >
-          <div className="card-body row" style={{ alignItems: "flex-start", gap: 12 }}>
-            <span className="badge badge-fail">{status.oom ? "资源耗尽" : "异常退出"}</span>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 12.5 }}>{status.message}</div>
-              <div className="check-suggestion">
-                建议：降低上下文长度或 GPU 卸载层数后重试；显存不足时也可改用更小的量化版本。
-              </div>
-            </div>
-            <button type="button" className="btn btn-sm" onClick={() => actions.setPage("launch")}>
-              调整参数
-            </button>
-          </div>
-        </div>
+        <CrashBanner status={status} onAdjust={() => actions.setPage("launch")} />
       ) : null}
 
       <div className="metric-row">

@@ -814,6 +814,67 @@ textarea {
   margin-top: 2px;
 }
 
+/* ---------- 崩溃横幅 ---------- */
+
+.crash-banner {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.06);
+}
+
+.crash-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.crash-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.crash-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.crash-code {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.crash-stderr {
+  margin-top: 6px;
+  max-height: 132px;
+  overflow: auto;
+  border: 1px solid rgba(248, 113, 113, 0.32);
+  border-radius: 6px;
+  background: rgba(69, 10, 10, 0.42);
+  padding: 6px 8px;
+}
+
+.crash-stderr-line {
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.6;
+  color: #fca5a5;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.crash-stderr-line + .crash-stderr-line {
+  border-top: 1px solid rgba(248, 113, 113, 0.12);
+}
+
+.crash-note {
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
 /* ---------- 参数表单 ---------- */
 
 .param-groups {

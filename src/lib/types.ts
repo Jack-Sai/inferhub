@@ -76,7 +76,14 @@ export type ProcessStatus =
   | { kind: "running"; pid: number; sinceMs: number }
   | { kind: "stopping"; pid: number }
   | { kind: "exited"; code: number | null; durationMs: number }
-  | { kind: "crashed"; code: number | null; oom: boolean; message: string };
+  | {
+      kind: "crashed";
+      code: number | null;
+      oom: boolean;
+      message: string;
+      /** 崩溃前最后几行 stderr，前端高亮展示，避免用户翻日志找原因 */
+      stderrTail: string[];
+    };
 
 export type StreamKind = "stdout" | "stderr";
 
