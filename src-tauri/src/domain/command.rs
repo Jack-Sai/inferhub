@@ -211,7 +211,26 @@ mod tests {
         let engine = engine_with(llama_cpp_preset());
         let spec = build(&engine, Some("/models/a.gguf"), &BTreeMap::new()).unwrap();
         let order: Vec<&str> = spec.args.iter().filter(|a| a.starts_with('-')).map(|s| s.as_str()).collect();
-        assert_eq!(order, vec!["-m", "--host", "--port", "-c", "-ngl", "-t", "-b", "-ctk", "-ctv"]);
+        assert_eq!(
+            order,
+            vec![
+                "-m",
+                "--host",
+                "--port",
+                "-c",
+                "-ngl",
+                "-t",
+                "-b",
+                "--jinja",
+                "--mmap",
+                "--temp",
+                "--top-p",
+                "--top-k",
+                "--repeat-penalty",
+                "-ctk",
+                "-ctv"
+            ]
+        );
     }
 
     #[test]
@@ -225,6 +244,24 @@ mod tests {
         assert!(joined.contains("-ngl 99"), "GPU 层数默认值应为 99：{joined}");
         assert!(joined.contains("--port 8080"), "端口默认值应为 8080：{joined}");
         assert_eq!(spec.working_dir, engine.working_dir, "必须带上工作目录");
+    }
+
+    #[test]
+    fn basalt_预设能拼出带_python_与_mtp_草稿的命令() {
+        use crate::domain::params::basalt_preset;
+        let mut engine = engine_with(basalt_preset());
+        engine.working_dir = "D:\\basalt".into();
+
+        let spec = build(&engine, Some("D:\\models\\qwen.basalt"), &BTreeMap::new()).unwrap();
+        let joined = spec.args.join(" ");
+
+        assert!(joined.contains("--model D:\\models\\qwen.basalt"), "模型路径必须注入：{joined}");
+        assert!(joined.contains("--drafter mtp"), "默认草稿方式为 mtp：{joined}");
+        assert!(joined.contains("--kv f16"), "KV 缓存默认 f16：{joined}");
+        assert!(joined.contains("--python python"), "必须带上 Python 解释器：{joined}");
+        // 专家权重映射默认开启，所以开关名必须出现
+        assert!(spec.args.iter().any(|a| a == "--mmap-experts"));
+        assert_eq!(spec.working_dir, "D:\\basalt", "启动必须使用 Basalt 的工作目录");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { defaultValues, effectiveValue, groupParams, modelParamKeys } from "./paramGroups";
+import { defaultValues, effectiveValue, groupParams, isBasaltSchema, modelParamKeys } from "./paramGroups";
 import type { ParamDef } from "./types";
 
 function def(partial: Partial<ParamDef> & { key: string }): ParamDef {
@@ -82,5 +82,18 @@ describe("modelParamKeys", () => {
       def({ key: "--port" }),
     ]);
     expect(keys).toEqual(["--model"]);
+  });
+});
+
+describe("isBasaltSchema", () => {
+  it("按专属参数识别 Basalt，而不是靠引擎名字", () => {
+    // 与 Rust 侧 is_basalt 同一判据：改名/换语言都不影响识别
+    expect(isBasaltSchema([def({ key: "--mmap-experts" }), def({ key: "--port" })])).toBe(true);
+    expect(isBasaltSchema([def({ key: "--drafter" })])).toBe(true);
+  });
+
+  it("llama.cpp 模板不会被误判", () => {
+    expect(isBasaltSchema([def({ key: "-m" }), def({ key: "--jinja" }), def({ key: "--mmap" })])).toBe(false);
+    expect(isBasaltSchema([])).toBe(false);
   });
 });

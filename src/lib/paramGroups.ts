@@ -57,3 +57,13 @@ export function defaultValues(defs: ParamDef[]): Record<string, unknown> {
 export function modelParamKeys(defs: ParamDef[]): string[] {
   return defs.filter((d) => d.source === "model").map((d) => d.key);
 }
+
+/**
+ * 是否为 Basalt 引擎的 Schema。
+ *
+ * 与 Rust 侧 `params::is_basalt` 保持同一判据：靠模板独有的参数识别，
+ * 而不是再加一个引擎类型字段。
+ */
+export function isBasaltSchema(defs: ParamDef[]): boolean {
+  return defs.some((d) => d.key === "--mmap-experts" || d.key === "--drafter");
+}
