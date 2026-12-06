@@ -3,6 +3,7 @@
 //! 这一层只做编排与校验，不承载业务规则，便于前端行为与单测各自演进。
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,12 +20,25 @@ use crate::preflight::{self, Environment, PreflightReport};
 use crate::process::{LogBuffer, LogLine, ProcessManager};
 
 pub const MONITOR_INTERVAL: Duration = Duration::from_millis(1000);
+/// 项目仓库地址，关于页展示与跳转都用它。
+pub const REPOSITORY: &str = "https://github.com/Jack-Sai/inferhub";
 
 pub struct AppState {
     pub db: Arc<Db>,
+    /// 数据库真实路径，关于页要展示给用户（排障时第一时间要看它）
+    pub db_path: PathBuf,
     pub processes: ProcessManager,
     pub monitor: MonitorService,
     pub logs: Arc<LogBuffer>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    pub version: String,
+    pub license: &'static str,
+    pub repository: &'static str,
+    pub db_path: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -68,6 +82,16 @@ pub fn import_model(state: State<'_, AppState>, draft: ModelDraft) -> Result<Mod
     db::models::import(&state.db, &draft)
 }
 
+/// 批量导入一个目录下的全部 `.gguf`（递归、自动合并分片）。
+#[tauri::command]
+pub fn import_model_folder(
+    state: State<'_, AppState>,
+    dir: String,
+    engine_kind: Option<String>,
+) -> Result<db::models::BulkImportResult> {
+    db::models::bulk_import(&state.db, &dir, engine_kind.as_deref())
+}
+
 #[tauri::command]
 pub fn delete_model(state: State<'_, AppState>, id: i64) -> Result<()> {
     db::models::delete(&state.db, id)
@@ -107,6 +131,29 @@ pub fn set_setting(state: State<'_, AppState>, key: String, value: String) -> Re
 #[tauri::command]
 pub fn param_preset() -> Vec<crate::domain::params::ParamDef> {
     crate::domain::params::llama_cpp_preset()
+}
+
+/// 内置的 Basalt 参数模板。
+#[tauri::command]
+pub fn basalt_param_preset() -> Vec<crate::domain::params::ParamDef> {
+    crate::domain::params::basalt_preset()
+}
+
+/// 关于页所需信息。版本取自打包元数据，避免前端与 Cargo.toml 各写一份。
+#[tauri::command]
+pub fn app_info(app: tauri::AppHandle, state: State<'_, AppState>) -> AppInfo {
+    AppInfo {
+        version: app.package_info().version.to_string(),
+        license: "MIT",
+        repository: REPOSITORY,
+        db_path: state.db_path.to_string_lossy().to_string(),
+    }
+}
+
+/// 用系统默认浏览器打开链接。地址来自引擎日志，必须先过白名单校验。
+#[tauri::command]
+pub fn open_external(url: String) -> Result<()> {
+    crate::opener::open(&url)
 }
 
 // ---------- 启动前编排 ----------

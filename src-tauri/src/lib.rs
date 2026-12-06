@@ -6,8 +6,10 @@ pub mod domain;
 pub mod error;
 pub mod metrics;
 pub mod monitor;
+pub mod opener;
 pub mod preflight;
 pub mod process;
+pub mod webui;
 
 use std::sync::Arc;
 
@@ -25,7 +27,8 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             let data_dir = app.path().app_data_dir()?;
-            let db = Arc::new(Db::open(&data_dir.join("inferhub.db"))?);
+            let db_path = data_dir.join("inferhub.db");
+            let db = Arc::new(Db::open(&db_path)?);
             let logs = Arc::new(LogBuffer::default());
 
             // 进程事件出口：日志入环形缓冲、状态与指标推给前端、结束事件落库
@@ -44,6 +47,10 @@ pub fn run() {
                     }
                     ProcessEvent::Metrics(sample) => {
                         let _ = handle.emit("inferhub://metrics", &sample);
+                    }
+                    ProcessEvent::WebUi(url) => {
+                        // 地址变化才上报，前端据此点亮/熄灭「打开 WebUI」
+                        let _ = handle.emit("inferhub://webui", &url);
                     }
                     ProcessEvent::Finished {
                         launch_id,
@@ -68,6 +75,7 @@ pub fn run() {
 
             app.manage(AppState {
                 db,
+                db_path,
                 processes: ProcessManager::new(on_process_event),
                 monitor: MonitorService::new(on_sample),
                 logs,
@@ -80,6 +88,7 @@ pub fn run() {
             commands::delete_engine,
             commands::list_models,
             commands::import_model,
+            commands::import_model_folder,
             commands::delete_model,
             commands::list_profiles,
             commands::save_profile,
@@ -88,6 +97,9 @@ pub fn run() {
             commands::get_settings,
             commands::set_setting,
             commands::param_preset,
+            commands::basalt_param_preset,
+            commands::app_info,
+            commands::open_external,
             commands::preview_command,
             commands::run_preflight,
             commands::hardware_snapshot,

@@ -24,6 +24,7 @@ use crate::domain::command::CommandSpec;
 use crate::domain::ProcessStatus;
 use crate::error::{AppError, Result};
 use crate::metrics::{self, ThroughputSample};
+use crate::webui;
 
 /// 单行日志上限。超长行按字符截断，避免 UI 被单行拖死。
 const MAX_LINE_CHARS: usize = 4000;
@@ -35,6 +36,8 @@ pub enum ProcessEvent {
     Log(LogLine),
     Status(ProcessStatus),
     Metrics(ThroughputSample),
+    /// WebUI 地址变化（`None` 表示进程结束或尚未监听）。只在变化时上报，避免刷屏。
+    WebUi(Option<String>),
     /// 进程结束后的一次性事件，供上层落库。
     Finished {
         launch_id: Option<i64>,
@@ -59,6 +62,8 @@ struct Inner {
     oom_hint: AtomicBool,
     /// 最近若干行 stderr。崩溃时取尾部给前端，用户不必翻日志就能看到原因。
     stderr_tail: Mutex<VecDeque<String>>,
+    /// 从日志里发现的 WebUI 地址。`None` 表示还没开始监听或进程已退出。
+    webui: Mutex<Option<String>>,
     on_event: OnEvent,
     stop_timeout: Duration,
 }
@@ -90,6 +95,7 @@ impl ProcessManager {
                 alive: AtomicBool::new(false),
                 oom_hint: AtomicBool::new(false),
                 stderr_tail: Mutex::new(VecDeque::with_capacity(STDERR_TAIL_CAPACITY)),
+                webui: Mutex::new(None),
                 on_event,
                 stop_timeout,
             }),
@@ -155,8 +161,10 @@ impl ProcessManager {
         let pid = child.id().ok_or_else(|| AppError::Process("无法获取子进程 ID".into()))?;
         self.inner.alive.store(true, Ordering::SeqCst);
         self.inner.oom_hint.store(false, Ordering::SeqCst);
-        // 上一次运行留下的 stderr 不能算到这一次头上
+        // 上一次运行留下的 stderr 与 WebUI 地址不能算到这一次头上
         self.inner.stderr_tail.lock().clear();
+        *self.inner.webui.lock() = None;
+        (self.inner.on_event)(ProcessEvent::WebUi(None));
         {
             let mut state = self.inner.state.lock();
             state.pid = Some(pid);
@@ -231,33 +239,39 @@ where
 {
     tokio::spawn(async move {
         let mut lines = BufReader::new(pipe).lines();
-        loop {
-            match lines.next_line().await {
-                Ok(Some(raw)) => {
-                    let text = truncate_chars(&raw, MAX_LINE_CHARS);
-                    if stream == StreamKind::Stderr {
-                        if looks_like_oom(&text) {
-                            inner.oom_hint.store(true, Ordering::SeqCst);
-                        }
-                        // 记尾巴用于崩溃诊断，超出容量丢最旧的
-                        let mut tail = inner.stderr_tail.lock();
-                        if tail.len() >= STDERR_TAIL_CAPACITY {
-                            tail.pop_front();
-                        }
-                        tail.push_back(text.clone());
-                    }
-                    let ts_ms = chrono::Utc::now().timestamp_millis();
-                    (inner.on_event)(ProcessEvent::Log(LogLine {
-                        ts_ms,
-                        stream,
-                        text: text.clone(),
-                    }));
-                    if let Some(sample) = metrics::parse_line(&text, ts_ms) {
-                        (inner.on_event)(ProcessEvent::Metrics(sample));
-                    }
+        // 输出结束（Ok(None)）与读取失败（Err）都意味着没有更多数据可读
+        while let Ok(Some(raw)) = lines.next_line().await {
+            let text = truncate_chars(&raw, MAX_LINE_CHARS);
+            if stream == StreamKind::Stderr {
+                if looks_like_oom(&text) {
+                    inner.oom_hint.store(true, Ordering::SeqCst);
                 }
-                // 输出结束或读取失败都意味着没有更多数据可读
-                Ok(None) | Err(_) => break,
+                // 记尾巴用于崩溃诊断，超出容量丢最旧的
+                let mut tail = inner.stderr_tail.lock();
+                if tail.len() >= STDERR_TAIL_CAPACITY {
+                    tail.pop_front();
+                }
+                tail.push_back(text.clone());
+            }
+            let ts_ms = chrono::Utc::now().timestamp_millis();
+            (inner.on_event)(ProcessEvent::Log(LogLine {
+                ts_ms,
+                stream,
+                text: text.clone(),
+            }));
+            if stream == StreamKind::Stdout
+                && let Some(url) = webui::parse_listening_url(&text)
+            {
+                // 只在地址变化时上报：同一行可能被多个引擎重复打印
+                let mut current = inner.webui.lock();
+                if current.as_deref() != Some(url.as_str()) {
+                    *current = Some(url.clone());
+                    drop(current);
+                    (inner.on_event)(ProcessEvent::WebUi(Some(url)));
+                }
+            }
+            if let Some(sample) = metrics::parse_line(&text, ts_ms) {
+                (inner.on_event)(ProcessEvent::Metrics(sample));
             }
         }
     })
@@ -318,6 +332,9 @@ fn spawn_waiter(inner: Arc<Inner>, mut child: Child, readers: Vec<tokio::task::J
         };
 
         (inner.on_event)(ProcessEvent::Status(status));
+        // 进程没了 WebUI 也就不存在，前端按钮要跟着熄灭
+        *inner.webui.lock() = None;
+        (inner.on_event)(ProcessEvent::WebUi(None));
         (inner.on_event)(ProcessEvent::Finished {
             launch_id,
             code,
@@ -478,6 +495,22 @@ mod tests {
 
         manager.stop().await.unwrap();
         manager.shutdown_blocking();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn 日志里出现监听地址时上报_webui_并在退出后清空() {
+        let (manager, rx) = collecting_manager(Duration::from_secs(3));
+        let spec = short_spec(0, "server is listening on http://127.0.0.1:18080 - starting server");
+        manager.start(&spec, None).await.unwrap();
+
+        let got_url = drain_until(&rx, 8000, |ev| {
+            matches!(ev, ProcessEvent::WebUi(Some(url)) if url == "http://127.0.0.1:18080")
+        });
+        assert!(got_url, "监听行必须解析出 WebUI 地址");
+
+        // 进程退出后地址失效，必须再推一次 None，否则前端按钮会一直亮着
+        let cleared = drain_until(&rx, 8000, |ev| matches!(ev, ProcessEvent::WebUi(None)));
+        assert!(cleared, "进程结束后必须清空 WebUI 地址");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
