@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use rusqlite::{params, OptionalExtension, Row};
 
 use super::{map_constraint, now_rfc3339, Db};
-use crate::domain::params::{parse_schema, ParamDef};
+use crate::domain::params::{is_basalt, parse_schema, ParamDef};
 use crate::domain::{Engine, EngineDraft};
 use crate::error::{AppError, Result};
 
@@ -38,12 +38,18 @@ fn validate(draft: &EngineDraft) -> Result<()> {
     if draft.executable.trim().is_empty() {
         return Err(AppError::invalid("可执行文件路径不能为空"));
     }
-    if draft.working_dir.trim().is_empty() {
-        return Err(AppError::invalid("工作目录不能为空"));
-    }
     // 走一遍与运行时相同的校验，避免存进去一份启动时才炸的 Schema
     let raw = serde_json::to_string(&draft.params)?;
     parse_schema(&raw).map_err(AppError::Invalid)?;
+
+    if draft.working_dir.trim().is_empty() {
+        // Basalt 依赖工作目录定位 Python 环境与运行时资源，单独给出明确的拒绝理由
+        return if is_basalt(&draft.params) {
+            Err(AppError::invalid("Basalt 引擎必须填写工作目录：它从该目录加载 Python 环境与运行时资源"))
+        } else {
+            Err(AppError::invalid("工作目录不能为空"))
+        };
+    }
     Ok(())
 }
 
@@ -164,6 +170,17 @@ mod tests {
         upsert(&db, None, &draft("llama")).unwrap();
         let err = upsert(&db, None, &draft("llama")).unwrap_err();
         assert!(err.to_string().contains("已存在"), "实际：{err}");
+    }
+
+    #[test]
+    fn basalt_引擎缺少工作目录时必须拒绝保存() {
+        let db = Db::open_in_memory().unwrap();
+        let mut d = draft("basalt");
+        d.params = crate::domain::params::basalt_preset();
+        d.working_dir = "   ".into();
+        let err = upsert(&db, None, &d).unwrap_err();
+        assert!(err.to_string().contains("Basalt"), "提示要说明是 Basalt 的硬要求，实际：{err}");
+        assert!(err.to_string().contains("工作目录"), "实际：{err}");
     }
 
     #[test]
