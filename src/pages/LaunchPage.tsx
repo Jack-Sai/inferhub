@@ -300,7 +300,7 @@ export default function LaunchPage() {
                 ))}
               </select>
             </label>
-            <div className="field" style={{ justifyContent: "flex-end" }}>
+            <div className="field field-end">
               <span className="field-hint">
                 {dirty ? "有未保存的改动，启动时会自动保存" : "参数已与数据库一致"}
               </span>
