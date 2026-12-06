@@ -62,6 +62,31 @@
 
 安全边界：任何用户输入都只能落在单个 `args` 元素内部，不会变成新的 token。
 
+### 4.1 内置 llama.cpp 模板
+
+「资源」页的「载入 llama.cpp 模板」写入的是一套**短参数**（llama.cpp 官方示例普遍用短名，且长名在不同版本间偶有改名）：
+
+| 参数 | 含义 | 默认 | 备注 |
+| --- | --- | --- | --- |
+| `-m` | 模型路径 | — | 来源为 `model`，`path_kind = file` |
+| `--host` | 监听地址 | `127.0.0.1` | 只在本机暴露，避免误开放到局域网 |
+| `--port` | 端口 | `8080` | 预检按 key 以 `port` 结尾识别端口冲突 |
+| `-c` | 上下文长度 | `8192` | |
+| `-ngl` | GPU 卸载层数 | `99` | 预检按 `-ngl` 识别"需要 GPU" |
+| `-t` | 线程数 | `8` | |
+| `-b` | 批大小 | `512` | |
+| `-ctk` / `-ctv` | K / V 缓存量化 | `f16` / `f16` | 枚举：`f16` / `q8_0` / `q4_0` |
+
+拼装结果示例（也是测试里钉住的行为）：
+
+```
+llama-server.exe -m D:\models\qwen2.5-7b-q4_k_m.gguf --host 127.0.0.1 --port 8080 -c 8192 -ngl 99 -t 8 -b 512 -ctk f16 -ctv f16
+```
+
+`working_dir` 原样传给子进程，模型路径与引擎自身的相对资源（如 `*.dll`）才能按预期解析。
+
+**刻意不内置 `-fa`（Flash Attention）**：旧版是纯开关，新版要求带值 `on|off|auto`。同一份 Schema 无法同时兼容两种语义，强行内置会让用户在升级 llama.cpp 后莫名启动失败。需要时按自己安装的版本手动加一行即可。
+
 ## 5. 进程生命周期
 
 - 子进程句柄归 `wait` 任务独占，停止逻辑只持有 PID，避免争锁。
@@ -70,7 +95,37 @@
 - 应用退出（`RunEvent::ExitRequested` / `Exit`）调用 `shutdown_blocking`，同步强杀，防止显存被残留进程长期占用。
 - OOM 识别：stderr 命中 `out of memory` / `failed to allocate` 等特征，退出码非 0 时标记为 `oom`，UI 给出降低上下文或卸载层数的建议。
 
-## 6. 前端性能约束
+### 5.1 崩溃诊断
+
+非 0 退出时，光有一个退出码没有意义，用户需要知道"到底哪里错了"。
+
+1. `spawn_reader` 在按行推送日志的同时，把 stderr 再抄一份进 `stderr_tail` 环形缓冲（容量 16 行）。
+2. `spawn_waiter` 在 `child.wait()` 返回后**先等读取任务把管道读空**（上限 800ms），再取尾巴。否则进程退出可能早于管道排空，崩溃原因刚好落在那几行上就会丢。
+3. `classify_crash` 在拼接后的 stderr 里匹配常见措辞，翻成人话：
+
+| 匹配特征 | 上报原因 |
+| --- | --- |
+| `failed to load model` / `no such file` | 模型加载失败：检查路径、非法字符、量化格式兼容性 |
+| `address already in use` / `failed to bind` | 端口被占用：换端口或先结束占用进程 |
+| `unknown argument` / `invalid argument` | 参数错误：该参数不被当前版本支持 |
+| `no usable GPU` / `cuda error` / `out of memory` | GPU 不可用：驱动、显存或卸载层数 |
+
+4. `ProcessStatus::Crashed` 携带 `stderrTail`，前端 `CrashBanner` 把原文逐行高亮展示在横幅里，用户不必翻日志就能看到 `error: unable to load model from file`。
+
+## 6. 吞吐与 TTFT 解析
+
+`metrics.rs` 逐行扫描 stdout，只用 `regex` + `LazyLock` 编译一次：
+
+| 目标 | 匹配 |
+| --- | --- |
+| 生成吞吐 | 数字 + `tok/s` / `tokens/s` / `tokens per second` / `t/s`（大小写不敏感） |
+| 首 token 延迟 | `prompt eval time = 1234 ms` 及 `prompt eval time = ... ms per token, ...` |
+
+关键取舍：`prompt eval time` 行同时含毫秒与一个"tokens per second"（那是 prefill 速度，动辄几千），若一起进生成曲线会把图表顶穿。因此该行**提前返回**，只产出 `ttft_ms`、`tokens_per_second = None`。
+
+`128 runs ( 15.62 ms per token, 64.02 tokens per second)` 里的 `ms per token` 也不会被误当成吞吐——正则要求数字后紧跟 `tok`/`t` 单位。
+
+## 7. 前端性能约束
 
 | 风险 | 处理 |
 | --- | --- |
