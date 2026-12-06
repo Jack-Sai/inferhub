@@ -117,6 +117,9 @@ pub enum ProcessStatus {
         code: Option<i32>,
         oom: bool,
         message: String,
+        /// 崩溃前最后几行 stderr。前端直接展示，用户不用翻日志就能看到原因
+        /// （比如 `error: unable to load model from file`）。
+        stderr_tail: Vec<String>,
     },
 }
 

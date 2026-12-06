@@ -10,6 +10,7 @@ pub mod tree;
 
 pub use logbuf::{LogBuffer, LogLine, StreamKind};
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -56,9 +57,16 @@ struct Inner {
     alive: AtomicBool,
     /// stderr 中是否命中过内存/显存耗尽特征。
     oom_hint: AtomicBool,
+    /// 最近若干行 stderr。崩溃时取尾部给前端，用户不必翻日志就能看到原因。
+    stderr_tail: Mutex<VecDeque<String>>,
     on_event: OnEvent,
     stop_timeout: Duration,
 }
+
+/// stderr 环形缓冲容量。只留够定位问题的量，不占内存。
+const STDERR_TAIL_CAPACITY: usize = 16;
+/// 崩溃时向上报的 stderr 行数。
+const STDERR_REPORT_LINES: usize = 5;
 
 pub struct ProcessManager {
     inner: Arc<Inner>,
@@ -81,6 +89,7 @@ impl ProcessManager {
                 }),
                 alive: AtomicBool::new(false),
                 oom_hint: AtomicBool::new(false),
+                stderr_tail: Mutex::new(VecDeque::with_capacity(STDERR_TAIL_CAPACITY)),
                 on_event,
                 stop_timeout,
             }),
@@ -146,6 +155,8 @@ impl ProcessManager {
         let pid = child.id().ok_or_else(|| AppError::Process("无法获取子进程 ID".into()))?;
         self.inner.alive.store(true, Ordering::SeqCst);
         self.inner.oom_hint.store(false, Ordering::SeqCst);
+        // 上一次运行留下的 stderr 不能算到这一次头上
+        self.inner.stderr_tail.lock().clear();
         {
             let mut state = self.inner.state.lock();
             state.pid = Some(pid);
@@ -157,13 +168,14 @@ impl ProcessManager {
             since_ms: chrono::Utc::now().timestamp_millis(),
         });
 
+        let mut readers = Vec::new();
         if let Some(pipe) = child.stdout.take() {
-            spawn_reader(self.inner.clone(), pipe, StreamKind::Stdout);
+            readers.push(spawn_reader(self.inner.clone(), pipe, StreamKind::Stdout));
         }
         if let Some(pipe) = child.stderr.take() {
-            spawn_reader(self.inner.clone(), pipe, StreamKind::Stderr);
+            readers.push(spawn_reader(self.inner.clone(), pipe, StreamKind::Stderr));
         }
-        spawn_waiter(self.inner.clone(), child);
+        spawn_waiter(self.inner.clone(), child, readers);
         Ok(())
     }
 
@@ -213,7 +225,7 @@ async fn wait_until_dead(inner: &Arc<Inner>, limit: Duration) -> bool {
     !inner.alive.load(Ordering::SeqCst)
 }
 
-fn spawn_reader<R>(inner: Arc<Inner>, pipe: R, stream: StreamKind)
+fn spawn_reader<R>(inner: Arc<Inner>, pipe: R, stream: StreamKind) -> tokio::task::JoinHandle<()>
 where
     R: tokio::io::AsyncRead + Unpin + Send + 'static,
 {
@@ -223,8 +235,16 @@ where
             match lines.next_line().await {
                 Ok(Some(raw)) => {
                     let text = truncate_chars(&raw, MAX_LINE_CHARS);
-                    if stream == StreamKind::Stderr && looks_like_oom(&text) {
-                        inner.oom_hint.store(true, Ordering::SeqCst);
+                    if stream == StreamKind::Stderr {
+                        if looks_like_oom(&text) {
+                            inner.oom_hint.store(true, Ordering::SeqCst);
+                        }
+                        // 记尾巴用于崩溃诊断，超出容量丢最旧的
+                        let mut tail = inner.stderr_tail.lock();
+                        if tail.len() >= STDERR_TAIL_CAPACITY {
+                            tail.pop_front();
+                        }
+                        tail.push_back(text.clone());
                     }
                     let ts_ms = chrono::Utc::now().timestamp_millis();
                     (inner.on_event)(ProcessEvent::Log(LogLine {
@@ -240,14 +260,20 @@ where
                 Ok(None) | Err(_) => break,
             }
         }
-    });
+    })
 }
 
-fn spawn_waiter(inner: Arc<Inner>, mut child: Child) {
+fn spawn_waiter(inner: Arc<Inner>, mut child: Child, readers: Vec<tokio::task::JoinHandle<()>>) {
     let started = Instant::now();
     tokio::spawn(async move {
         let exit = child.wait().await;
         inner.alive.store(false, Ordering::SeqCst);
+
+        // 进程已退出，但管道里可能还有没读完的数据；崩溃原因往往就在最后几行，
+        // 必须等 reader 收尾后再取 stderr 尾巴，否则诊断信息会丢。
+        for reader in readers {
+            let _ = tokio::time::timeout(Duration::from_millis(800), reader).await;
+        }
 
         let code = match exit {
             Ok(status) => status.code(),
@@ -256,25 +282,28 @@ fn spawn_waiter(inner: Arc<Inner>, mut child: Child) {
         let duration_ms = started.elapsed().as_millis() as i64;
         let oom = code.is_some_and(|c| c != 0) && inner.oom_hint.load(Ordering::SeqCst);
 
+        let stderr_tail = collect_stderr_tail(&inner);
+
         let (status, label) = if code.is_none() || code == Some(0) {
             (ProcessStatus::Exited { code, duration_ms }, "exited")
-        } else if oom {
-            (
-                ProcessStatus::Crashed {
-                    code,
-                    oom: true,
-                    message: "显存或内存耗尽导致引擎退出，建议降低上下文长度或 GPU 卸载层数".into(),
-                },
-                "oom",
-            )
         } else {
+            // 报错信息优先级：OOM 最具体，其次是 stderr 能推断出的原因，
+            // 都推断不出来时才退回干巴巴的退出码
+            let message = if oom {
+                "显存或内存耗尽导致引擎退出，建议降低上下文长度或 GPU 卸载层数".to_string()
+            } else if let Some(hint) = classify_crash(&stderr_tail) {
+                hint.to_string()
+            } else {
+                format!("引擎异常退出（退出码 {}）", code.unwrap_or(-1))
+            };
             (
                 ProcessStatus::Crashed {
                     code,
-                    oom: false,
-                    message: format!("引擎异常退出（退出码 {}）", code.unwrap_or(-1)),
+                    oom,
+                    message,
+                    stderr_tail,
                 },
-                "crashed",
+                if oom { "oom" } else { "crashed" },
             )
         };
 
@@ -296,6 +325,46 @@ fn spawn_waiter(inner: Arc<Inner>, mut child: Child) {
             status_label: label,
         });
     });
+}
+
+/// 取 stderr 尾巴，恢复成时间正序，跳过空行。
+fn collect_stderr_tail(inner: &Arc<Inner>) -> Vec<String> {
+    let tail = inner.stderr_tail.lock();
+    let mut lines: Vec<String> = tail
+        .iter()
+        .rev()
+        .filter(|line| !line.trim().is_empty())
+        .take(STDERR_REPORT_LINES)
+        .map(|line| line.trim().to_string())
+        .collect();
+    lines.reverse();
+    lines
+}
+
+/// 从 stderr 尾部推断崩溃原因，给出比"退出码 1"更有用的提示。
+///
+/// 匹配的是 llama.cpp / vLLM 的常见报错措辞，识别不出来就返回 None 走兜底文案。
+pub fn classify_crash(lines: &[String]) -> Option<&'static str> {
+    let joined = lines.join("\n").to_ascii_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|needle| joined.contains(needle));
+
+    if has(&[
+        "failed to load model",
+        "unable to load model",
+        "error loading model",
+        "failed to open model",
+        "no such file",
+    ]) {
+        Some("模型加载失败：检查模型文件是否存在、路径是否含非法字符、量化格式是否被该版本支持")
+    } else if has(&["address already in use", "failed to bind", "couldn't bind", "bind failed"]) {
+        Some("端口被占用：换一个端口，或先结束占用该端口的进程")
+    } else if has(&["unknown argument", "invalid argument", "unrecognized argument", "error: invalid"]) {
+        Some("参数错误：该引擎版本不认识这些参数，检查参数 Schema 与引擎版本是否匹配")
+    } else if has(&["no usable gpu", "cuda error", "out of memory"]) {
+        Some("GPU 不可用：把 GPU 卸载层数改为 0，或检查显卡驱动")
+    } else {
+        None
+    }
 }
 
 fn truncate_chars(text: &str, max: usize) -> String {
@@ -421,6 +490,30 @@ mod tests {
         assert!(!manager.is_running(), "停止后不应仍处于运行态");
     }
 
+    /// 写一行 stderr 后以 1 退出，模拟引擎启动失败。
+    fn failing_spec(stderr_text: &str) -> CommandSpec {
+        #[cfg(windows)]
+        let (program, args) = (
+            "powershell".to_string(),
+            vec![
+                "-NoProfile".to_string(),
+                "-Command".to_string(),
+                format!("[Console]::Error.WriteLine('{stderr_text}'); exit 1"),
+            ],
+        );
+        #[cfg(not(windows))]
+        let (program, args) = (
+            "sh".to_string(),
+            vec!["-c".to_string(), format!("echo '{stderr_text}' >&2; exit 1")],
+        );
+        CommandSpec {
+            program,
+            args,
+            working_dir: std::env::temp_dir().to_string_lossy().to_string(),
+            env: BTreeMap::new(),
+        }
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn 非零退出码被识别为崩溃并带上退出码() {
         let (manager, rx) = collecting_manager(Duration::from_secs(3));
@@ -428,6 +521,43 @@ mod tests {
         let crashed = drain_until(&rx, 15000, |ev| matches!(ev, ProcessEvent::Status(ProcessStatus::Crashed { code: Some(3), .. })));
         assert!(crashed, "退出码 3 应上报为崩溃");
         assert!(matches!(manager.status(), ProcessStatus::Crashed { .. }));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn 崩溃时把_stderr_尾巴与可读原因一起上报() {
+        let (manager, rx) = collecting_manager(Duration::from_secs(3));
+        manager
+            .start(&failing_spec("error: unable to load model from file"), None)
+            .await
+            .unwrap();
+
+        let crashed = drain_until(&rx, 15000, |ev| matches!(ev, ProcessEvent::Status(ProcessStatus::Crashed { .. })));
+        assert!(crashed, "崩溃状态必须上报");
+
+        match manager.status() {
+            ProcessStatus::Crashed {
+                message, stderr_tail, ..
+            } => {
+                assert!(message.contains("模型加载失败"), "应把退出码翻译成可读原因，实际：{message}");
+                assert!(
+                    stderr_tail.iter().any(|line| line.contains("unable to load model")),
+                    "必须把 stderr 原文带给前端，实际：{stderr_tail:?}"
+                );
+            }
+            other => panic!("应为崩溃状态，实际 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn 崩溃原因分类覆盖常见报错() {
+        let classify = |line: &str| classify_crash(&[line.to_string()]);
+        assert!(classify("error: unable to load model from file").unwrap().contains("模型加载失败"));
+        assert!(classify("error: failed to bind socket: Address already in use")
+            .unwrap()
+            .contains("端口"));
+        assert!(classify("error: unknown argument: -foo").unwrap().contains("参数"));
+        assert!(classify("no usable GPU found").unwrap().contains("GPU"));
+        assert_eq!(classify("something weird happened"), None, "识别不出时不应瞎猜");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
