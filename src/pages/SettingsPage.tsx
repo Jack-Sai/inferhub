@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 
 import { api, errorText } from "../lib/api";
 import { actions, appStore } from "../lib/appState";
+import { copyText } from "../lib/clipboard";
 import { formatDateTime } from "../lib/format";
 import { useStoreValue } from "../lib/store";
 import { toast } from "../lib/toast";
-import type { LaunchRecord } from "../lib/types";
+import type { AppInfo, LaunchRecord } from "../lib/types";
 
 const STATUS_TEXT: Record<string, string> = {
   running: "运行中",
@@ -25,6 +26,7 @@ export default function SettingsPage() {
   const [defaultPort, setDefaultPort] = useState(settings["launch.defaultPort"] ?? "8080");
   const [logPath, setLogPath] = useState(settings["log.path"] ?? "");
   const [history, setHistory] = useState<LaunchRecord[]>([]);
+  const [info, setInfo] = useState<AppInfo | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -39,6 +41,29 @@ export default function SettingsPage() {
       .then(setHistory)
       .catch(() => setHistory([]));
   }, []);
+
+  useEffect(() => {
+    // 拿不到也不该影响设置页，安静降级成占位符
+    void api
+      .appInfo()
+      .then(setInfo)
+      .catch(() => setInfo(null));
+  }, []);
+
+  async function copyDbPath() {
+    if (!info?.dbPath) return;
+    const ok = await copyText(info.dbPath);
+    toast(ok ? "数据库路径已复制" : "复制失败，请手动选中路径", ok ? "info" : "warn");
+  }
+
+  async function openRepository() {
+    if (!info?.repository) return;
+    try {
+      await api.openExternal(info.repository);
+    } catch (error) {
+      toast(errorText(error), "error");
+    }
+  }
 
   async function save() {
     setBusy(true);
@@ -168,6 +193,43 @@ export default function SettingsPage() {
               </tbody>
             </table>
           )}
+        </div>
+      </div>
+      <div className="card">
+        <div className="card-head">
+          <span className="card-title">关于</span>
+          <span className="card-hint">本地运行 · 无遥测</span>
+        </div>
+        <div className="card-body">
+          <dl className="about-grid">
+            <div className="about-row">
+              <dt className="about-key">版本</dt>
+              <dd className="about-value mono">{info?.version ?? "—"}</dd>
+            </div>
+            <div className="about-row">
+              <dt className="about-key">许可协议</dt>
+              <dd className="about-value">{info?.license ?? "MIT"}</dd>
+            </div>
+            <div className="about-row">
+              <dt className="about-key">仓库</dt>
+              <dd className="about-value">
+                <button type="button" className="link" onClick={openRepository} disabled={!info}>
+                  {(info?.repository ?? "https://github.com/Jack-Sai/inferhub").replace("https://", "")}
+                </button>
+              </dd>
+            </div>
+            <div className="about-row">
+              <dt className="about-key">数据库</dt>
+              <dd className="about-value about-path">
+                <code className="mono ellipsis" title={info?.dbPath ?? ""}>
+                  {info?.dbPath ?? "—"}
+                </code>
+                <button type="button" className="btn btn-sm" onClick={copyDbPath} disabled={!info?.dbPath}>
+                  复制
+                </button>
+              </dd>
+            </div>
+          </dl>
         </div>
       </div>
     </div>

@@ -2,7 +2,7 @@ import { useEffect } from "react";
 
 import { Sidebar, TopBar } from "./components/Layout";
 import { ToastStack } from "./components/ToastStack";
-import { api, errorText, onHardware, onMetrics, onProcessStatus } from "./lib/api";
+import { api, errorText, onHardware, onMetrics, onProcessStatus, onWebUi } from "./lib/api";
 import { actions, appStore } from "./lib/appState";
 import { latestSampleStore, latestThroughputStore } from "./lib/live";
 import { useStoreValue } from "./lib/store";
@@ -26,6 +26,8 @@ export default function App() {
         unlisteners.push(await onProcessStatus(actions.setStatus));
         unlisteners.push(await onHardware((sample) => latestSampleStore.set(sample)));
         unlisteners.push(await onMetrics((sample) => latestThroughputStore.set(sample)));
+        // WebUI 地址出现/消失都只发生一两次，放进全局状态而不另开 store
+        unlisteners.push(await onWebUi(actions.setWebUi));
         // 顶栏需要全局资源概览，所以采样常驻（1Hz，开销可忽略）
         await api.startMonitor();
       } catch (error) {

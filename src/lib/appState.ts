@@ -17,6 +17,8 @@ export interface AppState {
   profiles: Profile[];
   settings: Record<string, string>;
   status: ProcessStatus;
+  /** 从引擎日志发现的 WebUI 地址；null 表示尚未监听或进程已结束 */
+  webui: string | null;
   /** 首屏数据是否已就绪 */
   ready: boolean;
   /** 当前选中用于启动的预设 */
@@ -31,6 +33,7 @@ export const appStore = createStore<AppState>({
   profiles: [],
   settings: {},
   status: { kind: "idle" },
+  webui: null,
   ready: false,
   activeProfileId: null,
   preflight: null,
@@ -46,7 +49,13 @@ export const actions = {
   },
 
   setStatus(status: ProcessStatus): void {
-    patch({ status });
+    // 进程结束后 WebUI 一定不可用；后端也会推 WebUi(None)，这里兜住事件顺序
+    const ended = status.kind === "idle" || status.kind === "exited" || status.kind === "crashed";
+    patch(ended ? { status, webui: null } : { status });
+  },
+
+  setWebUi(url: string | null): void {
+    patch({ webui: url });
   },
 
   setActiveProfile(id: number | null): void {

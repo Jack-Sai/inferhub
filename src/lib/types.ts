@@ -151,4 +151,18 @@ export interface LaunchRecord {
   status: string;
 }
 
+/** 批量导入结果：导入成功的条目 + 因已存在而跳过的数量 */
+export interface BulkImportResult {
+  imported: Model[];
+  skipped: number;
+}
+
+/** 关于页信息。版本来自打包元数据，路径是数据库真实位置 */
+export interface AppInfo {
+  version: string;
+  license: string;
+  repository: string;
+  dbPath: string;
+}
+
 export type PageKey = "resources" | "launch" | "monitor" | "settings";

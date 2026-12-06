@@ -6,6 +6,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import type {
+  AppInfo,
+  BulkImportResult,
   Engine,
   EngineDraft,
   HardwareSample,
@@ -27,6 +29,7 @@ export const EVENT = {
   process: "inferhub://process",
   hardware: "inferhub://hardware",
   metrics: "inferhub://metrics",
+  webui: "inferhub://webui",
 } as const;
 
 export const api = {
@@ -37,6 +40,8 @@ export const api = {
   listModels: () => invoke<Model[]>("list_models"),
   importModel: (draft: { name: string; path: string; engineKind: string | null }) =>
     invoke<Model>("import_model", { draft }),
+  importModelFolder: (dir: string, engineKind: string | null) =>
+    invoke<BulkImportResult>("import_model_folder", { dir, engineKind }),
   deleteModel: (id: number) => invoke<void>("delete_model", { id }),
 
   listProfiles: () => invoke<Profile[]>("list_profiles"),
@@ -47,6 +52,10 @@ export const api = {
   getSettings: () => invoke<Record<string, string>>("get_settings"),
   setSetting: (key: string, value: string) => invoke<void>("set_setting", { key, value }),
   paramPreset: () => invoke<ParamDef[]>("param_preset"),
+  basaltPreset: () => invoke<ParamDef[]>("basalt_param_preset"),
+
+  appInfo: () => invoke<AppInfo>("app_info"),
+  openExternal: (url: string) => invoke<void>("open_external", { url }),
 
   previewCommand: (profileId: number, params: Record<string, unknown> | null = null) =>
     invoke<string>("preview_command", { profileId, params }),
@@ -78,6 +87,11 @@ export function onHardware(cb: (sample: HardwareSample) => void): Promise<Unlist
 
 export function onMetrics(cb: (sample: ThroughputSample) => void): Promise<UnlistenFn> {
   return listen<ThroughputSample>(EVENT.metrics, (event) => cb(event.payload));
+}
+
+/** WebUI 地址变化事件：`null` 表示进程结束或尚未开始监听。 */
+export function onWebUi(cb: (url: string | null) => void): Promise<UnlistenFn> {
+  return listen<string | null>(EVENT.webui, (event) => cb(event.payload));
 }
 
 /** 把后端抛出的错误统一转成可展示文本。 */

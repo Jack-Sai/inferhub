@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { api, errorText } from "../../lib/api";
 import { actions } from "../../lib/appState";
 import { pickDirectory, pickExecutable } from "../../lib/dialog";
 import { formatEnv, parseEnv } from "../../lib/env";
+import { isBasaltSchema } from "../../lib/paramGroups";
 import { toast } from "../../lib/toast";
 import type { Engine, EngineDraft, ParamDef } from "../../lib/types";
 
@@ -23,6 +24,17 @@ export function EngineEditor({ engine, onSaved, onCancel }: Props) {
   const [schemaText, setSchemaText] = useState(() => JSON.stringify(engine?.params ?? [], null, 2));
   const [schemaError, setSchemaError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Schema 里出现 Basalt 专属参数时，工作目录从"建议填"变成"必须填"
+  const basalt = useMemo(() => {
+    try {
+      const parsed: unknown = JSON.parse(schemaText);
+      return Array.isArray(parsed) ? isBasaltSchema(parsed as ParamDef[]) : false;
+    } catch {
+      // 正在输入的半截 JSON 不算数，等能解析了再说
+      return false;
+    }
+  }, [schemaText]);
 
   async function chooseExecutable() {
     try {
@@ -52,6 +64,16 @@ export function EngineEditor({ engine, onSaved, onCancel }: Props) {
     }
   }
 
+  async function loadBasaltPreset() {
+    try {
+      const preset = await api.basaltPreset();
+      setSchemaText(JSON.stringify(preset, null, 2));
+      setSchemaError(null);
+    } catch (error) {
+      toast(`载入模板失败：${errorText(error)}`, "error");
+    }
+  }
+
   async function save() {
     let params: ParamDef[];
     try {
@@ -63,6 +85,13 @@ export function EngineEditor({ engine, onSaved, onCancel }: Props) {
       return;
     }
     setSchemaError(null);
+
+    // Basalt 必须有工作目录：它从该目录加载 Python 环境与运行时资源。
+    // 后端也会拒绝，这里提前拦住是为了不让人填完整张表才看到报错。
+    if (isBasaltSchema(params) && !workingDir.trim()) {
+      toast("Basalt 引擎必须填写工作目录：它从该目录加载 Python 环境与运行时资源", "warn");
+      return;
+    }
 
     setSaving(true);
     try {
@@ -129,7 +158,10 @@ export function EngineEditor({ engine, onSaved, onCancel }: Props) {
           </div>
 
           <div className="field span-2">
-            <span className="field-label">工作目录</span>
+            <span className="field-label">
+              工作目录
+              {basalt ? <span className="field-hint">Basalt 必填 · 用于定位 Python 环境与运行时资源</span> : null}
+            </span>
             <div className="input-with-btn">
               <input
                 className="input mono"
@@ -178,6 +210,9 @@ export function EngineEditor({ engine, onSaved, onCancel }: Props) {
         <div className="row">
           <button type="button" className="btn" onClick={loadPreset}>
             载入 llama.cpp 模板
+          </button>
+          <button type="button" className="btn" onClick={loadBasaltPreset}>
+            载入 Basalt 模板
           </button>
           <div className="spacer" />
           <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={saving}>

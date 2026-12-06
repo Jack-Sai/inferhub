@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { api, errorText } from "../../lib/api";
 import { actions, appStore } from "../../lib/appState";
-import { pickModelFile } from "../../lib/dialog";
+import { pickDirectory, pickModelFile } from "../../lib/dialog";
 import { formatBytes } from "../../lib/format";
 import { useStoreValue } from "../../lib/store";
 import { toast } from "../../lib/toast";
@@ -24,6 +24,29 @@ export function ModelPanel() {
       });
       // 元数据以文件系统为准，这里回显出来让用户确认
       toast(`已导入 ${model.name}（${model.format.toUpperCase()}${model.quant ? ` · ${model.quant}` : ""}）`);
+      await actions.refreshModels();
+    } catch (error) {
+      toast(errorText(error), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function importFolder() {
+    setBusy(true);
+    try {
+      const dir = await pickDirectory("选择包含 .gguf 的文件夹");
+      if (!dir) return;
+      const result = await api.importModelFolder(dir, engineKind.trim() ? engineKind.trim() : null);
+      if (result.imported.length === 0) {
+        toast(
+          result.skipped > 0 ? `目录里的 ${result.skipped} 个模型都已导入过` : "该目录及其子目录没有找到 .gguf 文件",
+          "warn",
+        );
+      } else {
+        const extra = result.skipped > 0 ? `，跳过 ${result.skipped} 个已存在` : "";
+        toast(`已导入 ${result.imported.length} 个模型${extra}`);
+      }
       await actions.refreshModels();
     } catch (error) {
       toast(errorText(error), "error");
@@ -61,11 +84,22 @@ export function ModelPanel() {
           <button type="button" className="btn btn-sm" onClick={importOne} disabled={busy}>
             {busy ? "导入中…" : "导入模型"}
           </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={importFolder}
+            disabled={busy}
+            title="递归扫描所选目录下的 .gguf，自动合并分片并整批入库"
+          >
+            导入文件夹
+          </button>
         </div>
       </div>
       <div className="card-body flush">
         {models.length === 0 ? (
-          <div className="empty">还没有导入模型。点击右上角「导入模型」选择本地 GGUF / safetensors 文件。</div>
+          <div className="empty">
+            还没有导入模型。点击右上角「导入模型」选择本地 GGUF / safetensors / .basalt 文件，或用「导入文件夹」批量扫描。
+          </div>
         ) : (
           <table className="table">
             <thead>

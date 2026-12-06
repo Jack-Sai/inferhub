@@ -24,7 +24,7 @@ export async function pickModelFile(title = "选择模型文件"): Promise<strin
     title,
     multiple: false,
     directory: false,
-    filters: [{ name: "模型文件", extensions: ["gguf", "safetensors", "bin", "strata", "onnx"] }],
+    filters: [{ name: "模型文件", extensions: ["gguf", "basalt", "safetensors", "bin", "strata", "onnx"] }],
   });
   return typeof selected === "string" ? selected : null;
 }

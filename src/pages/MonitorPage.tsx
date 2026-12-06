@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CrashBanner } from "../components/monitor/CrashBanner";
 import { LogTerminal } from "../components/monitor/LogTerminal";
 import { TimeSeriesChart } from "../components/monitor/TimeSeriesChart";
+import { WebUiButton } from "../components/WebUiButton";
 import { actions, appStore } from "../lib/appState";
 import { formatBytes, formatPercent, formatThroughput } from "../lib/format";
 import { latestSampleStore, latestThroughputStore } from "../lib/live";
@@ -55,6 +56,7 @@ export default function MonitorPage() {
             {view.label}
             {profile ? <span style={{ color: "var(--text-faint)" }}>· {profile.name}</span> : null}
           </span>
+          <WebUiButton />
         </div>
       </div>
 

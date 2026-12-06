@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { PreflightPanel } from "../components/launch/PreflightPanel";
 import { ParamForm } from "../components/launch/ParamForm";
+import { WebUiButton } from "../components/WebUiButton";
 import { api, errorText } from "../lib/api";
 import { actions, appStore } from "../lib/appState";
 import { defaultValues } from "../lib/paramGroups";
@@ -208,6 +209,7 @@ export default function LaunchPage() {
             {view.label}
             {view.detail ? <span style={{ color: "var(--text-faint)" }}>· {view.detail}</span> : null}
           </span>
+          <WebUiButton />
         </div>
       </div>
 
