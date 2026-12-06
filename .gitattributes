@@ -1,0 +1,7 @@
+# 统一以 LF 存储，避免 Windows 上的 CRLF 噪音污染 diff
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.icns binary
+*.jpg binary
