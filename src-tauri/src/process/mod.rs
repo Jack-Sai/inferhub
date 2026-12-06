@@ -108,6 +108,11 @@ impl ProcessManager {
 
     /// 拉起进程并接管其输出。成功后立即返回，退出由后台任务异步处理。
     pub async fn start(&self, spec: &CommandSpec, launch_id: Option<i64>) -> Result<()> {
+        // 与监控同理：没有 reactor 时 `tokio::spawn` 会 panic，
+        // 而跨 FFI 边界的 panic 会变成进程中止（0xc0000409），必须提前拦下。
+        if tokio::runtime::Handle::try_current().is_err() {
+            return Err(AppError::Process("进程托管需要在 Tokio 运行时上下文中调用".into()));
+        }
         if self.is_running() {
             return Err(AppError::Process("已有推理进程在运行，请先停止".into()));
         }

@@ -238,9 +238,11 @@ pub fn clear_logs(state: State<'_, AppState>) {
     state.logs.clear();
 }
 
+/// 必须是 async 命令：同步命令跑在主线程（WebView2 的 IPC 回调线程），
+/// 那里没有 Tokio reactor，进入采样循环的 spawn 会 panic 并导致进程中止。
 #[tauri::command]
-pub fn start_monitor(state: State<'_, AppState>) {
-    state.monitor.start(MONITOR_INTERVAL);
+pub async fn start_monitor(state: State<'_, AppState>) -> Result<()> {
+    state.monitor.start(MONITOR_INTERVAL).map_err(AppError::Invalid)
 }
 
 #[tauri::command]
