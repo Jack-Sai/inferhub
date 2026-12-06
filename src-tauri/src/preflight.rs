@@ -230,7 +230,11 @@ fn check_gpu(engine: &Engine, values: &BTreeMap<String, Value>, gpu_available: b
     let wants_gpu = engine
         .params
         .iter()
-        .filter(|p| p.key.contains("gpu") || p.key.contains("vram"))
+        .filter(|p| {
+            let key = p.key.to_ascii_lowercase();
+            // llama.cpp 用 `-ngl` 表示卸载层数，名字里没有 "gpu"，必须单独覆盖
+            key.contains("gpu") || key.contains("vram") || key.ends_with("-ngl") || key.contains("gpu-layers")
+        })
         .filter_map(|p| p.effective(values))
         .any(|v| v.as_i64().unwrap_or(0) > 0);
     if wants_gpu {
@@ -396,6 +400,19 @@ mod tests {
         let report = run(&engine(), None, &values, env);
         let check = report.checks.iter().find(|c| c.id == "gpu").unwrap();
         assert_eq!(check.level, CheckLevel::Warn);
+    }
+
+    #[test]
+    fn llama_cpp_的短参数_ngl_也能触发_gpu_检查() {
+        // 参数名是 `-ngl`，字符串里没有 "gpu"，靠 key 白名单容易漏掉
+        let env = Environment {
+            available_memory_bytes: 16 * 1024 * 1024 * 1024,
+            gpu_available: false,
+        };
+        // 模板默认 -ngl 99，即使不传任何值也应识别为"要求使用 GPU"
+        let report = run(&engine(), None, &BTreeMap::new(), env);
+        let check = report.checks.iter().find(|c| c.id == "gpu").unwrap();
+        assert_eq!(check.level, CheckLevel::Warn, "默认 -ngl 99 且无 GPU 时必须提示");
     }
 
     #[test]
