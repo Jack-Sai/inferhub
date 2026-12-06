@@ -22,10 +22,19 @@ pub struct ThroughputSample {
 /// `123.45 tok/s`、`45.3 tokens/s`、`81.05 tokens per second` 等写法。
 ///
 /// 注意 `tok/s` 与 `tokens/s` 都要覆盖：前者是 llama.cpp 的惯例写法，后者是 vLLM 的；
-/// `t/s` 是部分客户端的简写。
+/// `t/s` 是部分客户端的简写，Basalt 也会用它。斜杠两侧允许空格，兼容 `tok / s` 这类排版。
 static TOKENS_PER_SEC: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(\d+(?:\.\d+)?)\s*(?:tok(?:en)?s?/s(?:ec)?|t/s|tokens?\s+per\s+second)")
+    Regex::new(r"(?i)(\d+(?:\.\d+)?)\s*(?:tok(?:en)?s?\s*/\s*s(?:ec(?:ond)?)?|t\s*/\s*s|tokens?\s+per\s+second)")
         .expect("tok/s 正则固定合法")
+});
+
+/// 基准测试行：`tg128 42.30 t/s, pp512 512.00 t/s`。
+///
+/// tg 是生成速度、pp 是预填充速度，直接取行内第一个数字会把 pp 当成吞吐（量级差一个
+/// 数量级），所以必须先单独抓 tg，抓不到再退回通用匹配。
+static BENCH_TG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\btg\s*\d*\s*[:=]?\s*(\d+(?:\.\d+)?)\s*(?:t\s*/\s*s|tok(?:en)?s?\s*/\s*s)")
+        .expect("tg 正则固定合法")
 });
 
 /// `prompt eval time =   200.00 ms /   10 tokens` 的总耗时，作为首 token 延迟。
@@ -55,8 +64,9 @@ pub fn parse_line(line: &str, ts_ms: i64) -> Option<ThroughputSample> {
         });
     }
 
-    let tps = TOKENS_PER_SEC
+    let tps = BENCH_TG
         .captures(line)
+        .or_else(|| TOKENS_PER_SEC.captures(line))
         .and_then(|caps| caps.get(1))
         .and_then(|m| m.as_str().parse::<f64>().ok())
         .filter(|v| v.is_finite() && *v >= 0.0);
@@ -124,6 +134,28 @@ mod tests {
     fn 解析_t_s_简写() {
         let sample = parse_line("generation: 62.5 t/s", 11).unwrap();
         assert_eq!(sample.tokens_per_second, Some(62.5));
+    }
+
+    #[test]
+    fn 解析_basalt_的单行摘要() {
+        // Basalt 把生成与预填充速度打在同一行，取前者（生成阶段）
+        let line = "[basalt] decode 42.30 tok/s | prefill 512.00 tok/s";
+        let sample = parse_line(line, 20).unwrap();
+        assert_eq!(sample.tokens_per_second, Some(42.30));
+    }
+
+    #[test]
+    fn 基准行优先取_tg_而不是_pp() {
+        // pp 在 tg 前面，直接取行内第一个数字会拿到预填充速度（比生成速度大一个数量级）
+        let line = "pp512 512.00 t/s, tg128 42.30 t/s";
+        let sample = parse_line(line, 21).unwrap();
+        assert_eq!(sample.tokens_per_second, Some(42.30), "必须取 tg 而不是第一个数字");
+    }
+
+    #[test]
+    fn 斜杠两侧带空格的写法也能识别() {
+        let sample = parse_line("speed 18.5 tok / s", 22).unwrap();
+        assert_eq!(sample.tokens_per_second, Some(18.5));
     }
 
     #[test]
