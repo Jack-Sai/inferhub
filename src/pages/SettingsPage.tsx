@@ -14,16 +14,21 @@ const STATUS_TEXT: Record<string, string> = {
   oom: "资源耗尽",
 };
 
+/** 旧版本存过 "dark"，当前只有浅色主题，统一归一到浅色，避免下拉框显示空白 */
+function normalizeTheme(stored: string | undefined): string {
+  return stored === "system" ? "system" : "light";
+}
+
 export default function SettingsPage() {
   const { settings, profiles } = useStoreValue(appStore);
-  const [theme, setTheme] = useState(settings["ui.theme"] ?? "dark");
+  const [theme, setTheme] = useState(() => normalizeTheme(settings["ui.theme"]));
   const [defaultPort, setDefaultPort] = useState(settings["launch.defaultPort"] ?? "8080");
   const [logPath, setLogPath] = useState(settings["log.path"] ?? "");
   const [history, setHistory] = useState<LaunchRecord[]>([]);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    setTheme(settings["ui.theme"] ?? "dark");
+    setTheme(normalizeTheme(settings["ui.theme"]));
     setDefaultPort(settings["launch.defaultPort"] ?? "8080");
     setLogPath(settings["log.path"] ?? "");
   }, [settings]);
@@ -74,9 +79,12 @@ export default function SettingsPage() {
         <div className="card-body">
           <div className="form-grid">
             <label className="field">
-              <span className="field-label">主题</span>
+              <span className="field-label">
+                主题
+                <span className="field-hint">当前版本仅提供浅色</span>
+              </span>
               <select className="select" value={theme} onChange={(e) => setTheme(e.currentTarget.value)}>
-                <option value="dark">深色（默认）</option>
+                <option value="light">浅色（Windows 11）</option>
                 <option value="system">跟随系统</option>
               </select>
             </label>
