@@ -35,6 +35,7 @@
 | `inferhub://process` | `ProcessStatus`（`kind` 标签联合） | 状态变化时 |
 | `inferhub://hardware` | `{ tsMs, cpuPercent, memUsedBytes, memTotalBytes, gpu }` | 1Hz |
 | `inferhub://metrics` | `{ tsMs, tokensPerSecond, ttftMs, source }` | 命中日志行时 |
+| `inferhub://webui` | `string \| null`（WebUI 地址） | 地址出现/消失时，仅变化才推 |
 
 关于 PRD 提到的 WebSocket / SSE：在 Tauri 桌面端，IPC 事件通道本身就是服务端推送模型，不存在 HTTP 轮询，因此用它替代 SSE，无需额外起本地 WebSocket 服务（少一个端口、少一层故障面）。
 
@@ -49,6 +50,15 @@
 | `launch_history` | 启动记录 | 启动时插入 `running`，结束时回填退出码 |
 
 迁移用 `PRAGMA user_version` 递增，整段 SQL 包在事务里执行。连接启用 `journal_mode=WAL`、`foreign_keys=ON`、`busy_timeout=5000`。
+
+### 3.1 模型批量导入
+
+「导入文件夹」递归扫描所选目录（深度上限 12，避免误选盘符根扫穿磁盘），只收 `.gguf`：
+
+1. **分片合并**：`xxx-00001-of-00003.gguf` 这类分片按「同目录 + 去掉分片后缀的名字」归为一组，只登记一条，`path` 指向第 1 片（引擎按它自动加载其余分片），`size_bytes` 取各片之和——否则模型库里会出现三个体积只有 1/3 的假模型。
+2. **整批一个事务**：几千个文件只刷一次盘；中途失败不会留下半套登记。
+3. **重复导入幂等**：`path` 上有 UNIQUE 约束，用 `INSERT OR IGNORE` 把"已存在"变成可统计的 `skipped`，而不是让整批因为一条重复而回滚。
+4. 名称、大小、量化类型全部取自文件系统与文件名，不信用户输入。
 
 ## 4. 命令行构建
 
@@ -75,17 +85,38 @@
 | `-ngl` | GPU 卸载层数 | `99` | 预检按 `-ngl` 识别"需要 GPU" |
 | `-t` | 线程数 | `8` | |
 | `-b` | 批大小 | `512` | |
+| `--jinja` | 使用模型自带对话模板 | 开 | 工具调用依赖它 |
+| `--mmap` | 内存映射加载 | 开 | 关掉会显著抬高内存峰值 |
+| `--temp` / `--top-p` / `--top-k` / `--repeat-penalty` | 采样 | `0.8` / `0.95` / `40` / `1.1` | 数值型，UI 用滑块 + 数字框 |
 | `-ctk` / `-ctv` | K / V 缓存量化 | `f16` / `f16` | 枚举：`f16` / `q8_0` / `q4_0` |
+| `--mtp` | 多 token 预测 | 关 | **预留**：并非所有构建都认识，默认关闭 |
 
 拼装结果示例（也是测试里钉住的行为）：
 
 ```
-llama-server.exe -m D:\models\qwen2.5-7b-q4_k_m.gguf --host 127.0.0.1 --port 8080 -c 8192 -ngl 99 -t 8 -b 512 -ctk f16 -ctv f16
+llama-server.exe -m D:\models\qwen2.5-7b-q4_k_m.gguf --host 127.0.0.1 --port 8080 -c 8192 -ngl 99 -t 8 -b 512 --jinja --mmap --temp 0.8 --top-p 0.95 --top-k 40 --repeat-penalty 1.1 -ctk f16 -ctv f16
 ```
 
 `working_dir` 原样传给子进程，模型路径与引擎自身的相对资源（如 `*.dll`）才能按预期解析。
 
 **刻意不内置 `-fa`（Flash Attention）**：旧版是纯开关，新版要求带值 `on|off|auto`。同一份 Schema 无法同时兼容两种语义，强行内置会让用户在升级 llama.cpp 后莫名启动失败。需要时按自己安装的版本手动加一行即可。
+
+### 4.2 内置 Basalt 模板
+
+Basalt 的差异集中在显存/专家权重与 Python 运行时：
+
+| 参数 | 含义 | 默认 | 备注 |
+| --- | --- | --- | --- |
+| `--model` | 模型路径 | — | 来源为 `model`，支持 `.basalt` / `.gguf` |
+| `--host` / `--port` | 监听 | `127.0.0.1` / `8080` | 与 llama.cpp 同义，端口预检与 WebUI 按钮依赖它 |
+| `--kv` | KV 缓存精度 | `f16` | 枚举：`f16` / `q8_0` / `q4_0` |
+| `--mmap-experts` | MoE 专家权重内存映射 | 开 | 降低启动内存峰值 |
+| `--drafter` | 草稿方式 | `mtp` | 枚举：`none` / `mtp` |
+| `--python` | Python 解释器 | `python` | 启动前 `resolve_program` 校验，找不到直接阻断 |
+
+Basalt 的识别不靠"引擎名字"，而是 `params::is_basalt`：Schema 中出现 `--mmap-experts` 或 `--drafter` 即判定为 Basalt。这样用户改名、换语言都不影响判定，前端 `isBasaltSchema` 用同一判据。
+
+**工作目录对 Basalt 是硬要求**：它从该目录加载 Python 环境与运行时资源，缺了必然起不来。三道关卡：`db::engines::validate` 拒绝保存、`preflight` 阻断启动、`CommandSpec.working_dir` 原样传给子进程。
 
 ## 5. 进程生命周期
 
@@ -112,18 +143,52 @@ llama-server.exe -m D:\models\qwen2.5-7b-q4_k_m.gguf --host 127.0.0.1 --port 808
 
 4. `ProcessStatus::Crashed` 携带 `stderrTail`，前端 `CrashBanner` 把原文逐行高亮展示在横幅里，用户不必翻日志就能看到 `error: unable to load model from file`。
 
+### 5.2 WebUI 地址发现
+
+引擎不会主动告诉外面"我起来了"，但它一定会打印监听地址。与其猜端口、反复探活，不如从它自己的日志里读。
+
+| 环节 | 做法 |
+| --- | --- |
+| 解析 | `webui::parse_listening_url` 匹配 `listening (on\|at) [:] http(s)://…`，大小写不敏感 |
+| 清洗 | 去掉行尾 `,.;)]>"'` 等标点（Basalt 会写成 `listening on: http://127.0.0.1:8080 .`） |
+| 通配归位 | `0.0.0.0` / `[::]` 改写成 `127.0.0.1`，否则浏览器打不开 |
+| 去抖 | `Inner.webui` 记住上次值，**只在变化时**发 `inferhub://webui`，避免刷屏 |
+| 失效 | 启动时与停止/退出/崩溃后一律清空并发 `WebUi(None)`，按钮随之变灰 |
+
+只监听 **stdout**：stderr 是诊断通道，在里面找地址容易撞上"failed to listen"之类的反例。
+
+「打开 WebUI」不是把地址丢给 shell 就完事。`opener` 先做白名单校验——只放行 `http`/`https`、必须有主机名、不含空白与控制字符——再分派到平台命令：
+
+| 平台 | 命令 |
+| --- | --- |
+| Windows | `rundll32 url.dll,FileProtocolHandler <url>` |
+| macOS | `open <url>` |
+| Linux | `xdg-open <url>` |
+
+Windows 上**不用** `cmd /C start`：`cmd` 会把 `&` 当成命令分隔符重新解析，带查询串的地址会被截断甚至执行半截命令。
+
 ## 6. 吞吐与 TTFT 解析
 
-`metrics.rs` 逐行扫描 stdout，只用 `regex` + `LazyLock` 编译一次：
+`metrics.rs` 逐行扫描 stdout。llama.cpp 与 Basalt 的日志格式不同，用两条正则 + 优先级兜住：
 
 | 目标 | 匹配 |
 | --- | --- |
-| 生成吞吐 | 数字 + `tok/s` / `tokens/s` / `tokens per second` / `t/s`（大小写不敏感） |
+| 生成吞吐（主） | 数字 + `tok/s` / `tokens/s` / `tokens per second` / `t/s`（大小写不敏感，斜杠两侧允许空格） |
+| 生成吞吐（基准行） | `tg128 42.30 t/s` —— **先**用这条，取 `tg`（text generation）而非 `pp`（prompt processing） |
 | 首 token 延迟 | `prompt eval time = 1234 ms` 及 `prompt eval time = ... ms per token, ...` |
 
-关键取舍：`prompt eval time` 行同时含毫秒与一个"tokens per second"（那是 prefill 速度，动辄几千），若一起进生成曲线会把图表顶穿。因此该行**提前返回**，只产出 `ttft_ms`、`tokens_per_second = None`。
+两套日志的实际形态：
 
-`128 runs ( 15.62 ms per token, 64.02 tokens per second)` 里的 `ms per token` 也不会被误当成吞吐——正则要求数字后紧跟 `tok`/`t` 单位。
+| 引擎 | 采样行 |
+| --- | --- |
+| llama.cpp | `slot release: id 0 \| task -1 \| tokens: 128 \| 42.30 tokens per second` |
+| Basalt | `[basalt] decode 42.30 tok/s \| prefill 512.00 tok/s` |
+
+三处关键取舍：
+
+1. `prompt eval time` 行同时含毫秒与一个"tokens per second"（那是 prefill 速度，动辄几千），若一起进生成曲线会把图表顶穿。因此该行**提前返回**，只产出 `ttft_ms`、`tokens_per_second = None`。
+2. `128 runs ( 15.62 ms per token, 64.02 tokens per second)` 里的 `ms per token` 不会被误当成吞吐——正则要求数字后紧跟 `tok`/`t` 单位。
+3. 基准行 `pp512 512.00 t/s, tg128 42.30 t/s` 一行里有两个数。若只用通用正则，拿到的是**第一个**匹配，也就是 prefill，曲线会凭空高出十倍。所以 `BENCH_TG` 先跑，命中就用它。
 
 ## 7. 前端性能约束
 
@@ -134,7 +199,7 @@ llama-server.exe -m D:\models\qwen2.5-7b-q4_k_m.gguf --host 127.0.0.1 --port 808
 | 图表重建 | uPlot 只创建一次，后续 `setData`；序列数量固定，缺数据用 `null` 断线 |
 | 选择器返回新对象 | store 只提供整体订阅，不给 selector，规避 `Object.is` 恒不等的无限渲染 |
 
-## 7. 平台差异与降级
+## 8. 平台差异与降级
 
 | 能力 | 缺失时的行为 |
 | --- | --- |
@@ -142,7 +207,7 @@ llama-server.exe -m D:\models\qwen2.5-7b-q4_k_m.gguf --host 127.0.0.1 --port 808
 | sysinfo 初始化失败 | 采样返回 0 值，监控降级但可用 |
 | 解释器路径 | 裸命令名按 `PATH` + `PATHEXT` 解析，失败在预检阶段阻断并给建议 |
 
-## 8. 端到端手工验证
+## 9. 端到端手工验证
 
 不装真引擎也能验证全链路。仓库自带假引擎 `scripts/mock-engine.py`：
 
@@ -163,14 +228,17 @@ llama-server.exe -m D:\models\qwen2.5-7b-q4_k_m.gguf --host 127.0.0.1 --port 808
 - 停止按钮的收敛时间（Windows 下对 Python 进程通常走满 5 秒超时后强杀，属预期）；
 - 关闭应用后是否有残留进程（任务管理器里搜 `python`）。
 
-## 9. 已知限制
+## 10. 已知限制
 
 1. 仅采集 0 号 GPU，多卡场景需要扩展。
 2. 「日志落盘路径」设置项尚未实现写文件，目前只保留内存环形缓冲（5000 行）。
 3. 只提供浅色主题；设置里的「跟随系统」目前仍按浅色渲染，深色主题尚未实现。
 4. Windows 下控制台程序的"优雅退出"能力取决于程序自身对 `taskkill` 的响应，实际多数情况会走到 5 秒后的强杀。
+5. 批量导入只扫 `.gguf`。`.basalt` 是单文件，走「浏览」逐个添加更合适，不做通配扫描。
+6. 批量导入不解析 GGUF 头，参数量与量化格式不认识——名字和大小直接取文件系统，界面上不显示这两列。
+7. `--mtp` 只在 Schema 里占位（默认关闭），Basalt 侧用 `--drafter mtp` 表达同一意图。两者语义尚不统一，等上游参数定稿再对齐。
 
-## 10. 视觉规范（Windows 11 浅色）
+## 11. 视觉规范（Windows 11 浅色）
 
 所有颜色、圆角、阴影都收在 `src/styles/app.css` 的 `:root` 令牌里，组件只引用令牌，不写裸色值。
 
@@ -197,4 +265,21 @@ llama-server.exe -m D:\models\qwen2.5-7b-q4_k_m.gguf --host 127.0.0.1 --port 808
    `src/lib/palette.ts` 两处，Canvas 取不到 CSS 变量，改动需同步；图表网格线透明度 6%，
    面积填充 10%，都不与折线争视觉。
 5. 交互过渡 200ms 颜色渐变 + 按下 `scale(0.96)`；`prefers-reduced-motion` 下全部关闭。
+
+## 12. 踩坑记录
+
+这些坑都实际踩过，且都不太会从代码里一眼看出来：
+
+| 现象 | 根因 | 处理 |
+| --- | --- | --- |
+| 应用整个崩掉，`0xc0000409` / `STATUS_STACK_BUFFER_OVERRUN` | 同步命令跑在 WebView2 IPC 线程，没有 Tokio reactor，里层 `spawn` panic 跨 COM 边界无法 unwind | 会 spawn 的命令一律声明为 `async fn`；监控采样同理 |
+| 主题改浅色后，下拉框的小箭头凭空消失 | 用 `background` 简写覆盖 `background-color`，把 `background-image` 里的箭头一起重置了 | 只改 `background-color`，不碰简写 |
+| 图表 Y 轴刻度显示 `2 2 1 1 0` | uPlot 默认固定小数位，`yMax=2` 时四舍五入撞车 | `formatTick` 按量级切整数 / 一位 / 两位小数 |
+| 图表颜色改 token 后不生效 | Canvas 读不到 CSS 自定义属性 | 数据色单独收进 `src/lib/palette.ts` 的字面量，与令牌成对维护 |
+| 崩溃时丢失最后几行 stderr | `child.wait()` 可能早于管道排空 | `wait` 返回后先等读取任务收尾（上限 800ms）再取尾巴 |
+| 停不掉的子进程占着显存 | 只杀直接子进程，Python / 引擎的孙进程还活着 | Windows 走 `taskkill /T` 杀整棵树，应用退出时同步强杀 |
+| 分片模型被导成一堆条目 | `-00001-of-00002` 每片都当成独立模型 | 按「父目录 + 基础名」分组，大小累加，路径取第 1 片 |
+| 批量导入重跑后数量翻倍 | 没有幂等约束 | `path` 列 UNIQUE + `INSERT OR IGNORE`，重复的计入 `skipped` |
+| 吞吐曲线莫名尖峰 | 基准行里 `pp` 与 `tg` 并存，取到了 prefill | `BENCH_TG` 先跑，命中优先 |
+| `http://…?a=1&b=2` 打开后只剩前半截 | `cmd /C start` 把 `&` 当成了命令分隔符 | 改用 `rundll32 url.dll,FileProtocolHandler` |
 
